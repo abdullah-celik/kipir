@@ -1,6 +1,6 @@
 # Dance Game: Project Outline
 
-*Working title: **Dance Just** (see §9: the name may be too close to "Just Dance" for a public release)*
+*Name: **Kıpır** (Turkish for "lively, fidgety"). Repo: `kipir`*
 
 A browser-based dance game that uses any device's camera to track your body and score how well you copy a routine. Game first; a teaching product may come later if the game works well.
 
@@ -169,11 +169,11 @@ public/
 **Hosting: GitHub + GitHub Pages**
 - Deploy the Vite build through GitHub Actions to Pages, which serves over HTTPS (required for camera access).
 
-**Name: "Dance Just" (working title)**
-- ⚠️ It mirrors Ubisoft's trademarked "Just Dance" in the same product category. Even for a non-profit game, trademark owners can object to names likely to cause confusion.
-- Fine as an internal or working name. Before sharing publicly, consider a distinct name (e.g. *Halay Arcade*, *MoveMatch*, *PoseParty*, or a Turkish word like *Oyna*).
-- Repo name: `dance-just` for now; renaming later is easy.
+**Name: "Kıpır"**
+- Turkish for "lively, fidgety". Replaces the working title "Dance Just", which was too close to Ubisoft's trademarked "Just Dance".
+- Shown as "Kıpır"; written `kipir` in the repo name, URLs and code.
+- Avoid copying Just Dance's look and terms too (e.g. its rating words or "coach" branding in marketing). Keep the identity our own: neon arcade + Turkish folk.
 
 ## 10. Remaining open questions
-- [ ] Final public name (see §9)
+- [x] Final public name: Kıpır
 - [ ] Which specific generic tracks and halay recordings to use (to find during M1 and M4)

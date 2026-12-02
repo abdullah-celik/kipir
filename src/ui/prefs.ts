@@ -1,6 +1,6 @@
 // Small per-device preferences. Storage can be unavailable (private mode,
 // blocked site data), so every access is guarded and defaults always work.
-const PREFIX = 'dance-just:';
+const PREFIX = 'kipir:';
 
 export function loadPref(key: string): string | null {
   try {

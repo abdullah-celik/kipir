@@ -1,4 +1,4 @@
-# Dance Just
+# Kıpır
 
 A browser dance game that tracks your body with any device's camera. Pose detection runs fully on-device using [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker); no video leaves your device.
 
