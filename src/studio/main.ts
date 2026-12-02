@@ -1,0 +1,694 @@
+import '../style.css';
+import './studio.css';
+import { MUSIC_PRESETS, type MusicPreset } from '../audio/presets';
+import { SongPlayer } from '../audio/player';
+import { renderSong } from '../audio/synth';
+import { startCamera, stopCamera } from '../camera/camera';
+import { getLang, setLang } from '../i18n';
+import { PoseTracker } from '../pose/tracker';
+import { drawCoachPanel, drawFigure, fullPose } from '../render/coach';
+import { mirrorPose } from '../routine/poses';
+import {
+  FIRST_MOVE_BEAT,
+  deleteCustomRoutine,
+  loadCustomRoutines,
+  routineFromFile,
+  saveCustomRoutine,
+  slugify,
+  validateRoutineFile,
+  type RoutineFile,
+} from '../routine/file';
+import type { Routine } from '../routine/types';
+import { applyTheme, readThemeColors, type Theme } from '../ui/theme';
+import { ensureDuration, extractFrames, type Frame } from './extract';
+import {
+  buildRoutineFile,
+  candidates,
+  motionEnergy,
+  tapTempo,
+  type BeatGrid,
+  type Candidate,
+  type RoutineMeta,
+} from './generate';
+import { applyStudioStrings, s, type StudioKey } from './strings';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
+
+const els = {
+  video: $<HTMLVideoElement>('#src-video'),
+  live: $<HTMLVideoElement>('#live'),
+  videoEmpty: $('#video-empty'),
+  recOverlay: $('#rec-overlay'),
+  timeline: $<HTMLCanvasElement>('#timeline'),
+  coach: $<HTMLCanvasElement>('#coach'),
+  coachBox: $('.coach-box'),
+  langToggle: $<HTMLButtonElement>('#lang-toggle'),
+  fileInput: $<HTMLInputElement>('#file-input'),
+  recordOpen: $<HTMLButtonElement>('#record-open'),
+  recorder: $('#recorder'),
+  recBpm: $<HTMLInputElement>('#rec-bpm'),
+  recMusic: $<HTMLSelectElement>('#rec-music'),
+  recStart: $<HTMLButtonElement>('#rec-start'),
+  recStop: $<HTMLButtonElement>('#rec-stop'),
+  recStatus: $('#rec-status'),
+  license: $<HTMLSelectElement>('#license'),
+  author: $<HTMLInputElement>('#author'),
+  sourceUrl: $<HTMLInputElement>('#source-url'),
+  pExtract: $('#p-extract'),
+  pGrid: $('#p-grid'),
+  pMoves: $('#p-moves'),
+  pSave: $('#p-save'),
+  trimStart: $<HTMLInputElement>('#trim-start'),
+  trimEnd: $<HTMLInputElement>('#trim-end'),
+  extractBtn: $<HTMLButtonElement>('#extract-btn'),
+  extractProgress: $<HTMLProgressElement>('#extract-progress'),
+  extractStatus: $('#extract-status'),
+  bpm: $<HTMLInputElement>('#bpm'),
+  tap: $<HTMLButtonElement>('#tap'),
+  firstMove: $<HTMLInputElement>('#first-move'),
+  every: $<HTMLSelectElement>('#every'),
+  legs: $<HTMLInputElement>('#legs'),
+  swapSides: $<HTMLInputElement>('#swap-sides'),
+  gridInfo: $('#grid-info'),
+  moves: $('#moves'),
+  titleEn: $<HTMLInputElement>('#title-en'),
+  titleTr: $<HTMLInputElement>('#title-tr'),
+  level: $<HTMLSelectElement>('#level'),
+  theme: $<HTMLSelectElement>('#theme'),
+  music: $<HTMLSelectElement>('#music'),
+  saveBtn: $<HTMLButtonElement>('#save-btn'),
+  downloadBtn: $<HTMLButtonElement>('#download-btn'),
+  saveStatus: $('#save-status'),
+  mineList: $('#mine-list'),
+  importInput: $<HTMLInputElement>('#import-input'),
+  mineStatus: $('#mine-status'),
+};
+
+const coachCtx = els.coach.getContext('2d')!;
+const timelineCtx = els.timeline.getContext('2d')!;
+
+const st = {
+  videoUrl: null as string | null,
+  frames: [] as Frame[],
+  energy: [] as { t: number; e: number }[],
+  cands: [] as Candidate[],
+  /** User's include/exclude choices per grid index. */
+  overrides: new Map<number, boolean>(),
+  tracker: null as PoseTracker | null,
+  extracting: false,
+  signal: { cancelled: false },
+  taps: [] as number[],
+  preview: null as Routine | null,
+  routineId: null as string | null,
+  idSuffix: Date.now().toString(36).slice(-5),
+  liveStream: null as MediaStream | null,
+  recorder: null as MediaRecorder | null,
+  recording: null as null | { bpm: number; music: MusicPreset; firstMove: number },
+  song: new SongPlayer(),
+  stopTimer: 0,
+};
+
+// ---------- Helpers ----------
+
+const fmt = (t: number) => {
+  const m = Math.floor(t / 60);
+  const sec = (t - m * 60).toFixed(1).padStart(4, '0');
+  return `${m}:${sec}`;
+};
+
+function show(el: HTMLElement, visible = true): void {
+  el.hidden = !visible;
+}
+
+function grid(): BeatGrid {
+  const duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
+  return {
+    bpm: Math.min(220, Math.max(50, Number(els.bpm.value) || 110)),
+    firstMove: Math.max(0, Number(els.firstMove.value) || 0),
+    every: (Number(els.every.value) as 1 | 2 | 4) || 2,
+    end: Math.min(duration, Number(els.trimEnd.value) || duration),
+    swapSides: els.swapSides.checked,
+    legs: els.legs.checked,
+  };
+}
+
+function meta(): RoutineMeta {
+  const en = els.titleEn.value.trim();
+  const tr = els.titleTr.value.trim() || en;
+  // The id is fixed on first save, so re-saving updates the same routine.
+  const id = st.routineId ?? `${slugify(en || 'routine')}-${st.idSuffix}`;
+  const license = els.license.value;
+  const author = els.author.value.trim();
+  const url = els.sourceUrl.value.trim();
+  return {
+    id,
+    title: { en: en || 'Untitled', tr: tr || 'Adsız' },
+    level: Number(els.level.value) as 1 | 2 | 3,
+    theme: els.theme.value as Theme,
+    music: els.music.value as MusicPreset,
+    credits: `Choreography: ${author || 'unknown'} (${license || 'no license'})${url ? ` ${url}` : ''}`,
+    source: { license, ...(author ? { author } : {}), ...(url ? { url } : {}) },
+  };
+}
+
+function populateMusicSelects(): void {
+  for (const sel of [els.music, els.recMusic]) {
+    const value = sel.value || 'neon';
+    sel.replaceChildren(
+      ...MUSIC_PRESETS.map((p) => {
+        const o = document.createElement('option');
+        o.value = p;
+        o.textContent = s(`music.${p}` as StudioKey);
+        return o;
+      }),
+    );
+    sel.value = value;
+  }
+}
+
+// ---------- Loading a video ----------
+
+async function loadVideo(
+  url: string,
+  prefill?: { bpm: number; firstMove: number; music: MusicPreset; license: string },
+): Promise<void> {
+  if (st.videoUrl) URL.revokeObjectURL(st.videoUrl);
+  st.videoUrl = url;
+  st.frames = [];
+  st.energy = [];
+  st.cands = [];
+  st.overrides.clear();
+  st.preview = null;
+  st.routineId = null;
+  st.idSuffix = Date.now().toString(36).slice(-5);
+  show(els.coachBox, false);
+
+  els.video.src = url;
+  show(els.video);
+  show(els.live, false);
+  show(els.videoEmpty, false);
+  await ensureDuration(els.video);
+
+  const d = els.video.duration;
+  els.trimStart.value = prefill ? Math.max(0, prefill.firstMove - 1).toFixed(1) : '0';
+  els.trimEnd.value = d.toFixed(1);
+  if (prefill) {
+    els.bpm.value = String(prefill.bpm);
+    els.firstMove.value = prefill.firstMove.toFixed(2);
+    els.music.value = prefill.music;
+    els.license.value = prefill.license;
+  }
+  show(els.pExtract);
+  show(els.timeline);
+  [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p, false));
+  els.extractStatus.textContent = '';
+}
+
+els.fileInput.addEventListener('change', () => {
+  const file = els.fileInput.files?.[0];
+  if (!file) return;
+  stopLive();
+  void loadVideo(URL.createObjectURL(file));
+  els.fileInput.value = '';
+});
+
+// ---------- Extraction ----------
+
+els.extractBtn.addEventListener('click', async () => {
+  if (st.extracting) {
+    st.signal.cancelled = true;
+    return;
+  }
+  st.extracting = true;
+  st.signal = { cancelled: false };
+  els.extractBtn.textContent = '■';
+  show(els.extractProgress);
+  try {
+    if (!st.tracker) {
+      els.extractStatus.textContent = s('extract.loading');
+      try {
+        st.tracker = await PoseTracker.create('full', 1);
+      } catch {
+        st.tracker = await PoseTracker.create('lite', 1);
+      }
+    }
+    const start = Math.max(0, Number(els.trimStart.value) || 0);
+    const end = Math.min(els.video.duration, Number(els.trimEnd.value) || els.video.duration);
+    st.frames = await extractFrames(
+      els.video,
+      st.tracker,
+      { start, end, fps: 15 },
+      (p) => {
+        els.extractProgress.value = p;
+        els.extractStatus.textContent = s('extract.progress', { p: Math.round(p * 100) });
+      },
+      st.signal,
+    );
+    st.energy = motionEnergy(st.frames);
+    if (!st.frames.length) {
+      els.extractStatus.textContent = s('extract.none');
+    } else {
+      els.extractStatus.textContent = s('extract.done', { n: st.frames.length });
+      if (!Number(els.firstMove.value)) els.firstMove.value = start.toFixed(2);
+      [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p));
+      recompute();
+    }
+  } catch (err) {
+    console.error(err);
+    els.extractStatus.textContent = String(err);
+  } finally {
+    st.extracting = false;
+    els.extractBtn.textContent = s('extract.run');
+    show(els.extractProgress, false);
+  }
+});
+
+// ---------- Beat grid ----------
+
+function recompute(): void {
+  if (!st.frames.length) return;
+  const g = grid();
+  st.cands = candidates(st.frames, g).map((c) => ({
+    ...c,
+    include: st.overrides.get(c.index) ?? c.include,
+  }));
+  const included = st.cands.filter((c) => c.include).length;
+  els.gridInfo.textContent = s('grid.info', {
+    n: included,
+    s: ((g.every * 60) / g.bpm).toFixed(2),
+  });
+  const file = buildRoutineFile(st.cands, g, meta());
+  st.preview = file.moves.length ? routineFromFile(file) : null;
+  show(els.coachBox, st.preview !== null);
+  renderMoves();
+}
+
+for (const el of [els.bpm, els.firstMove, els.every, els.legs, els.swapSides, els.trimEnd]) {
+  el.addEventListener('input', recompute);
+  el.addEventListener('change', recompute);
+}
+// A different grid means different moves: forget per-move choices.
+for (const el of [els.bpm, els.firstMove, els.every]) {
+  el.addEventListener('change', () => {
+    st.overrides.clear();
+    recompute();
+  });
+}
+
+document.querySelectorAll<HTMLButtonElement>('[data-now]').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    const input = $<HTMLInputElement>(`#${btn.dataset.now}`);
+    input.value = els.video.currentTime.toFixed(2);
+    input.dispatchEvent(new Event('change'));
+  }),
+);
+
+document.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((btn) =>
+  btn.addEventListener('click', () => {
+    const v = Math.max(0, (Number(els.firstMove.value) || 0) + Number(btn.dataset.nudge));
+    els.firstMove.value = v.toFixed(2);
+    els.firstMove.dispatchEvent(new Event('change'));
+  }),
+);
+
+els.tap.addEventListener('click', () => {
+  const now = performance.now();
+  if (st.taps.length && now - st.taps[st.taps.length - 1] > 2000) st.taps = [];
+  st.taps.push(now);
+  const bpm = tapTempo(st.taps);
+  if (bpm) {
+    els.bpm.value = String(bpm);
+    els.bpm.dispatchEvent(new Event('change'));
+  }
+});
+
+// ---------- Moves ----------
+
+function renderMoves(): void {
+  const c = readThemeColors();
+  els.moves.replaceChildren(
+    ...st.cands.map((cand) => {
+      const card = document.createElement('div');
+      card.className = 'move-card';
+      card.dataset.off = String(!cand.include);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 96;
+      canvas.height = 120;
+      const ctx = canvas.getContext('2d')!;
+      drawFigure(ctx, fullPose(cand.pose), 48, 34, 20, {
+        color: cand.include ? c.accent2 : c.muted,
+        glow: 'transparent',
+        lineWidth: 4,
+      });
+      canvas.title = fmt(cand.t);
+      canvas.addEventListener('click', () => {
+        els.video.pause();
+        els.video.currentTime = cand.t;
+      });
+
+      const label = document.createElement('label');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = cand.include;
+      box.addEventListener('change', () => {
+        st.overrides.set(cand.index, box.checked);
+        recompute();
+      });
+      label.append(box, ` #${cand.index + 1} · ${fmt(cand.t)}`);
+
+      card.append(canvas, label);
+      return card;
+    }),
+  );
+}
+
+// ---------- Save / download ----------
+
+function currentFile(): RoutineFile | null {
+  els.saveStatus.textContent = '';
+  if (!els.titleEn.value.trim()) {
+    els.saveStatus.textContent = s('save.needTitle');
+    els.titleEn.focus();
+    return null;
+  }
+  if (!els.license.value) {
+    els.saveStatus.textContent = s('save.needLicense');
+    els.license.focus();
+    return null;
+  }
+  const file = buildRoutineFile(st.cands, grid(), meta());
+  if (file.moves.length < 4) {
+    els.saveStatus.textContent = s('save.needMoves');
+    return null;
+  }
+  return file;
+}
+
+function download(file: RoutineFile): void {
+  const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${file.id}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+els.saveBtn.addEventListener('click', () => {
+  const file = currentFile();
+  if (!file) return;
+  saveCustomRoutine(file);
+  st.routineId = file.id;
+  els.saveStatus.textContent = s('save.saved');
+  renderMine();
+});
+
+els.downloadBtn.addEventListener('click', () => {
+  const file = currentFile();
+  if (!file) return;
+  download(file);
+  els.saveStatus.textContent = s('save.downloaded');
+});
+
+els.theme.addEventListener('change', () => {
+  applyTheme(els.theme.value as Theme);
+  recompute();
+});
+for (const el of [els.titleEn, els.titleTr, els.level, els.music]) el.addEventListener('change', recompute);
+
+// ---------- My routines ----------
+
+function renderMine(): void {
+  const list = loadCustomRoutines();
+  if (!list.length) {
+    const p = document.createElement('p');
+    p.className = 'help';
+    p.textContent = s('mine.empty');
+    els.mineList.replaceChildren(p);
+    return;
+  }
+  const lang = getLang();
+  els.mineList.replaceChildren(
+    ...list.map((f) => {
+      const row = document.createElement('div');
+      row.className = 'mine-row';
+      const name = document.createElement('span');
+      name.textContent = `${f.title[lang]} · ${s('mine.moves', { n: f.moves.length })} · ${f.bpm} BPM`;
+      const dl = document.createElement('button');
+      dl.type = 'button';
+      dl.className = 'pill small';
+      dl.textContent = s('mine.download');
+      dl.addEventListener('click', () => download(f));
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'pill small danger';
+      del.textContent = s('mine.delete');
+      del.addEventListener('click', () => {
+        if (!confirm(s('mine.confirmDelete', { name: f.title[lang] }))) return;
+        deleteCustomRoutine(f.id);
+        renderMine();
+      });
+      row.append(name, dl, del);
+      return row;
+    }),
+  );
+}
+
+els.importInput.addEventListener('change', async () => {
+  const file = els.importInput.files?.[0];
+  els.importInput.value = '';
+  if (!file) return;
+  try {
+    const parsed = validateRoutineFile(JSON.parse(await file.text()));
+    if (!parsed) throw new Error('invalid');
+    saveCustomRoutine(parsed);
+    els.mineStatus.textContent = s('mine.imported', { name: parsed.title[getLang()] });
+    renderMine();
+  } catch {
+    els.mineStatus.textContent = s('mine.invalid');
+  }
+});
+
+// ---------- Record yourself ----------
+
+function stopLive(): void {
+  stopCamera(st.liveStream);
+  st.liveStream = null;
+  els.live.srcObject = null;
+  show(els.live, false);
+}
+
+els.recordOpen.addEventListener('click', async () => {
+  show(els.recorder);
+  if (typeof MediaRecorder === 'undefined') {
+    els.recStatus.textContent = s('rec.unsupported');
+    els.recStart.disabled = true;
+    return;
+  }
+  els.recStatus.textContent = s('rec.camera');
+  try {
+    st.liveStream ??= await startCamera(els.live);
+  } catch (err) {
+    els.recStatus.textContent = String(err);
+    return;
+  }
+  show(els.live);
+  show(els.video, false);
+  show(els.videoEmpty, false);
+  els.recStatus.textContent = s('rec.ready');
+});
+
+/** A throwaway routine just to generate the backing track for recording. */
+function backingRoutine(bpm: number, music: MusicPreset, bodyBars: number): Routine {
+  return routineFromFile({
+    format: 'kipir-routine',
+    version: 1,
+    id: 'recording',
+    title: { en: 'Recording', tr: 'Kayıt' },
+    level: 1,
+    bpm,
+    theme: 'neon',
+    music,
+    credits: '',
+    moves: [{ beat: FIRST_MOVE_BEAT + bodyBars * 4 - 1, pose: { lUpperArm: 90 } }],
+  });
+}
+
+els.recStart.addEventListener('click', async () => {
+  if (!st.liveStream) return;
+  const bpm = Math.min(180, Math.max(60, Number(els.recBpm.value) || 110));
+  const music = els.recMusic.value as MusicPreset;
+  els.recStart.disabled = true;
+  const buffer = await renderSong(backingRoutine(bpm, music, 16));
+
+  const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find((m) =>
+    MediaRecorder.isTypeSupported(m),
+  );
+  const chunks: Blob[] = [];
+  const rec = new MediaRecorder(st.liveStream, mime ? { mimeType: mime } : undefined);
+  rec.ondataavailable = (e) => {
+    if (e.data.size) chunks.push(e.data);
+  };
+  const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
+  rec.start(250);
+  const recStart = performance.now();
+  const leadIn = 0.3;
+  await st.song.play(buffer, leadIn);
+  const audioStart = performance.now() + leadIn * 1000;
+  st.recorder = rec;
+  st.recording = {
+    bpm,
+    music,
+    firstMove: (audioStart - recStart) / 1000 + (FIRST_MOVE_BEAT * 60) / bpm,
+  };
+  els.recStop.disabled = false;
+  show(els.recOverlay);
+  st.stopTimer = window.setTimeout(() => void stopRecording(), (buffer.duration + leadIn) * 1000);
+
+  async function stopRecording(): Promise<void> {
+    clearTimeout(st.stopTimer);
+    if (rec.state !== 'inactive') rec.stop();
+    st.song.stop();
+    await stopped;
+    const info = st.recording!;
+    st.recorder = null;
+    st.recording = null;
+    show(els.recOverlay, false);
+    els.recStop.disabled = true;
+    els.recStart.disabled = false;
+    stopLive();
+    const blob = new Blob(chunks, { type: rec.mimeType || 'video/webm' });
+    els.recStatus.textContent = s('rec.done');
+    await loadVideo(URL.createObjectURL(blob), { ...info, license: 'Own recording' });
+  }
+  els.recStop.onclick = () => void stopRecording();
+});
+
+// ---------- Live drawing: timeline + coach preview ----------
+
+function drawTimeline(): void {
+  const cv = els.timeline;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(cv.clientWidth * dpr);
+  const h = Math.round(cv.clientHeight * dpr);
+  if (!w || !h) return;
+  if (cv.width !== w || cv.height !== h) {
+    cv.width = w;
+    cv.height = h;
+  }
+  const ctx = timelineCtx;
+  const d = els.video.duration;
+  ctx.clearRect(0, 0, w, h);
+  if (!Number.isFinite(d) || d <= 0) return;
+  const x = (t: number) => (t / d) * w;
+  const c = readThemeColors();
+
+  // Trimmed-out areas
+  const ts = Number(els.trimStart.value) || 0;
+  const te = Number(els.trimEnd.value) || d;
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(0, 0, x(ts), h);
+  ctx.fillRect(x(te), 0, w - x(te), h);
+
+  // Motion energy
+  if (st.energy.length) {
+    const max = Math.max(...st.energy.map((p) => p.e)) || 1;
+    ctx.fillStyle = c.accent2;
+    ctx.globalAlpha = 0.7;
+    const bw = Math.max(1, (w / d) * (1 / 15));
+    for (const p of st.energy) {
+      const bh = (p.e / max) * (h - 6);
+      ctx.fillRect(x(p.t), h - bh, bw, bh);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Move markers
+  for (const cand of st.cands) {
+    ctx.fillStyle = cand.include ? '#ff9a3d' : 'rgba(255,255,255,0.25)';
+    ctx.fillRect(x(cand.t) - dpr, 0, 2 * dpr, h);
+  }
+
+  // Playhead
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x(els.video.currentTime) - dpr, 0, 2 * dpr, h);
+}
+
+els.timeline.addEventListener('click', (e) => {
+  const d = els.video.duration;
+  if (!Number.isFinite(d)) return;
+  const rect = els.timeline.getBoundingClientRect();
+  els.video.currentTime = ((e.clientX - rect.left) / rect.width) * d;
+});
+
+function nearestFrame(t: number): Frame | null {
+  let best: Frame | null = null;
+  for (const f of st.frames) if (!best || Math.abs(f.t - t) < Math.abs(best.t - t)) best = f;
+  return best && Math.abs(best.t - t) < 0.2 ? best : null;
+}
+
+function drawCoach(): void {
+  const cv = els.coach;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(cv.clientWidth * dpr);
+  const h = Math.round(cv.clientHeight * dpr);
+  if (!w || !h) return;
+  if (cv.width !== w || cv.height !== h) {
+    cv.width = w;
+    cv.height = h;
+  }
+  const c = readThemeColors();
+  if (!st.preview) {
+    coachCtx.clearRect(0, 0, w, h);
+    return;
+  }
+  const g = grid();
+  const beat = FIRST_MOVE_BEAT + ((els.video.currentTime - g.firstMove) * g.bpm) / 60;
+  // Ghost: the raw tracked pose at this moment (before choosing moves).
+  const f = nearestFrame(els.video.currentTime);
+  const ghost = f ? [{ angles: g.swapSides ? f.angles : mirrorPose(f.angles), color: c.player1 }] : [];
+  drawCoachPanel(
+    coachCtx,
+    st.preview,
+    beat,
+    { coach: c.accent, coachGlow: c.accent, muted: c.muted, accent: c.accent2 },
+    ghost,
+  );
+}
+
+function updateRecOverlay(): void {
+  if (!st.recording) return;
+  const t = st.song.time();
+  const beat = (t * st.recording.bpm) / 60;
+  const left = Math.ceil(FIRST_MOVE_BEAT - beat);
+  els.recOverlay.textContent = left > 0 ? s('rec.countIn', { n: Math.max(1, left) }) : s('rec.dance');
+}
+
+function loop(): void {
+  requestAnimationFrame(loop);
+  if (!els.timeline.hidden) drawTimeline();
+  drawCoach();
+  updateRecOverlay();
+}
+
+// ---------- Boot ----------
+
+els.langToggle.addEventListener('click', () => {
+  setLang(getLang() === 'en' ? 'tr' : 'en');
+  applyAll();
+});
+
+function applyAll(): void {
+  applyStudioStrings();
+  els.langToggle.textContent = getLang() === 'en' ? 'TR' : 'EN';
+  populateMusicSelects();
+  renderMine();
+  if (st.frames.length) recompute();
+}
+
+// Dev-only handle for debugging in the console (stripped from production builds).
+if (import.meta.env.DEV) Object.assign(window, { __studio: st });
+
+applyTheme('neon');
+applyAll();
+requestAnimationFrame(loop);

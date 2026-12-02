@@ -72,5 +72,7 @@
   "lobby.best": "En iyi",
   "lobby.noBest": "Henüz puan yok",
   "results.newBest": "Yeni rekor!",
-  "layout.swap": "Koç ve kamerayı değiştir"
+  "layout.swap": "Koç ve kamerayı değiştir",
+  "lobby.mine": "Benim",
+  "settings.studio": "🎬 Koreografi Stüdyosu: kendi koreografini yap"
 }

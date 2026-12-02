@@ -1,20 +1,13 @@
 import { POSES, type PoseName } from '../poses';
 import { barStart, sequence } from '../build';
 import type { Routine } from '../types';
+import { HALAY_MELODY as MELODY } from '../../audio/presets';
 
 /*
  * A simple halay-inspired routine: W-arms (little fingers linked), side steps
  * to the right, a knee dip, and the leader's handkerchief (mendil) wave.
  * Hand-made by Kıpır; not a recording or a copy of any performance.
  */
-
-// Hicaz-flavoured melody on D (D Eb F# G A Bb C), one note per eighth, 4 bars.
-const MELODY = [
-  69, 69, 70, 69, 67, 66, 67, 69,
-  70, 72, 70, 69, 67, 66, 67, 0,
-  66, 67, 69, 70, 69, 67, 66, 63,
-  62, 63, 66, 67, 66, 63, 62, 0,
-];
 
 const A: PoseName[] = [
   'halayHoldStep', 'halayHoldTogether', 'halayHoldStep', 'halayHoldDip',

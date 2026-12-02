@@ -4,7 +4,18 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
-## Status: M3 (menu, routines, high scores)
+## Status: M4 (Routine Studio)
+
+- **Routine Studio** (`studio.html`, linked from ⚙ Settings): turn a dance video into a routine
+  1. Choose a video file, or record yourself dancing to a generated backing track
+  2. Extract poses (on-device, MediaPipe Full model, 15 fps)
+  3. Set the beat grid: BPM (tap tempo), first move, a move every 1/2/4 beats
+  4. Review the moves (untick bad ones), with a live coach preview and motion timeline
+  5. Save to this device (appears in the game menu as "Mine") or download JSON
+- Routine JSON files in `src/routine/data/` are added to the game at build time
+- Rights are recorded with each routine (license, author, link); only pose data is kept
+
+### From M3
 
 - Phone-first layout: the coach is the big view, your camera is a small box (tap it or ⇄ to swap)
 - Your own pose is drawn as a "ghost" over the coach, so you can compare at a glance
@@ -58,7 +69,9 @@ src/
   routine/  routine format, key poses, routines/
   audio/    song synthesizer + player (audio clock = game clock)
   scoring/  angle matching + judge
-  game/     game session
+  game/     game session, high scores, playtest report
+  studio/   Routine Studio: extraction, beat grid, move generation
+studio.html  Routine Studio page
   ui/       theme + preferences
 scripts/copy-wasm.mjs   copies MediaPipe WASM into public/ (runs before dev/build)
 ```

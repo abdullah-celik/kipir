@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en" data-theme="neon">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b0614" />
+    <title>Kıpır Studio</title>
+  </head>
+  <body>
+    <div id="studio">
+      <header class="topbar">
+        <h1 class="logo">Kıpır Studio</h1>
+        <div class="controls">
+          <a class="pill link" href="./" data-s="nav.game">← Game</a>
+          <button type="button" id="lang-toggle" class="pill">TR</button>
+        </div>
+      </header>
+
+      <main class="studio-main">
+        <!-- Left: video + live coach preview (sticky on wide screens) -->
+        <section class="stage-col">
+          <div class="video-box">
+            <video id="src-video" controls playsinline hidden></video>
+            <video id="live" playsinline muted hidden></video>
+            <p id="video-empty" class="empty" data-s="video.empty">Choose a video or record yourself to start.</p>
+            <div id="rec-overlay" class="rec-overlay" hidden></div>
+          </div>
+          <canvas id="timeline" class="timeline" hidden></canvas>
+          <div class="coach-box" hidden>
+            <canvas id="coach"></canvas>
+            <p class="help center" data-s="coach.help">The coach follows the video, so you can check each move.</p>
+          </div>
+        </section>
+
+        <!-- Right: steps -->
+        <section class="steps">
+          <section class="panel" id="p-source">
+            <h2 data-s="source.title">1. Source</h2>
+            <div class="row">
+              <label class="pill file">
+                <span data-s="source.file">📁 Choose video</span>
+                <input type="file" id="file-input" accept="video/*" hidden />
+              </label>
+              <button type="button" id="record-open" class="pill" data-s="source.record">🎥 Record myself</button>
+            </div>
+            <p class="help" data-s="source.help"></p>
+
+            <div id="recorder" class="sub" hidden>
+              <div class="row">
+                <label>BPM <input id="rec-bpm" type="number" min="60" max="180" step="1" value="110" /></label>
+                <label><span data-s="field.music">Music</span>
+                  <select id="rec-music"></select>
+                </label>
+              </div>
+              <div class="row">
+                <button type="button" id="rec-start" class="cta small" data-s="rec.start">● Start recording</button>
+                <button type="button" id="rec-stop" class="pill" disabled data-s="rec.stop">■ Stop</button>
+              </div>
+              <p id="rec-status" class="help" aria-live="polite"></p>
+            </div>
+
+            <fieldset class="sub">
+              <legend data-s="rights.title">Rights</legend>
+              <label class="stack"><span data-s="rights.license">License</span>
+                <select id="license">
+                  <option value="" data-s="rights.choose">Choose…</option>
+                  <option value="Own recording" data-s="rights.own">My own recording</option>
+                  <option value="CC0">CC0 (public domain)</option>
+                  <option value="CC BY 4.0">CC BY 4.0</option>
+                  <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
+                  <option value="Permission from the dancer" data-s="rights.permission">Permission from the dancer</option>
+                </select>
+              </label>
+              <label class="stack"><span data-s="rights.author">Dancer / author</span><input id="author" maxlength="120" /></label>
+              <label class="stack"><span data-s="rights.url">Source link</span><input id="source-url" type="url" maxlength="500" placeholder="https://" /></label>
+              <p class="help" data-s="rights.help"></p>
+            </fieldset>
+          </section>
+
+          <section class="panel" id="p-extract" hidden>
+            <h2 data-s="extract.title">2. Extract poses</h2>
+            <div class="row">
+              <label><span data-s="extract.start">Start</span> <input id="trim-start" type="number" step="0.1" min="0" /></label>
+              <button type="button" class="pill small" data-now="trim-start" data-s="btn.now">= now</button>
+              <label><span data-s="extract.end">End</span> <input id="trim-end" type="number" step="0.1" min="0" /></label>
+              <button type="button" class="pill small" data-now="trim-end" data-s="btn.now">= now</button>
+            </div>
+            <div class="row">
+              <button type="button" id="extract-btn" class="cta small" data-s="extract.run">Extract poses</button>
+              <progress id="extract-progress" max="1" value="0" hidden></progress>
+              <span id="extract-status" class="help"></span>
+            </div>
+            <p class="help" data-s="extract.help"></p>
+          </section>
+
+          <section class="panel" id="p-grid" hidden>
+            <h2 data-s="grid.title">3. Beat grid</h2>
+            <div class="row">
+              <label>BPM <input id="bpm" type="number" min="50" max="220" step="0.1" value="110" /></label>
+              <button type="button" id="tap" class="pill" data-s="grid.tap">Tap tempo</button>
+            </div>
+            <div class="row">
+              <label><span data-s="grid.first">First move at (s)</span> <input id="first-move" type="number" step="0.01" min="0" /></label>
+              <button type="button" class="pill small" data-now="first-move" data-s="btn.now">= now</button>
+              <button type="button" class="pill small" data-nudge="-0.05">−50 ms</button>
+              <button type="button" class="pill small" data-nudge="0.05">+50 ms</button>
+            </div>
+            <div class="row">
+              <label><span data-s="grid.every">A move every</span>
+                <select id="every">
+                  <option value="1">1</option>
+                  <option value="2" selected>2</option>
+                  <option value="4">4</option>
+                </select>
+                <span data-s="grid.beats">beats</span>
+              </label>
+            </div>
+            <label class="check"><input type="checkbox" id="legs" /> <span data-s="grid.legs">Score legs too</span></label>
+            <label class="check"><input type="checkbox" id="swap-sides" /> <span data-s="grid.swap">Swap left and right</span></label>
+            <p id="grid-info" class="help"></p>
+            <p class="help" data-s="grid.help"></p>
+          </section>
+
+          <section class="panel" id="p-moves" hidden>
+            <h2 data-s="moves.title">4. Moves</h2>
+            <p class="help" data-s="moves.help"></p>
+            <div id="moves" class="moves-grid"></div>
+          </section>
+
+          <section class="panel" id="p-save" hidden>
+            <h2 data-s="save.title">5. Details &amp; save</h2>
+            <label class="stack"><span data-s="save.titleEn">Name (English)</span><input id="title-en" maxlength="60" /></label>
+            <label class="stack"><span data-s="save.titleTr">Name (Turkish)</span><input id="title-tr" maxlength="60" /></label>
+            <div class="row">
+              <label><span data-s="save.level">Difficulty</span>
+                <select id="level">
+                  <option value="1">●○○</option>
+                  <option value="2">●●○</option>
+                  <option value="3">●●●</option>
+                </select>
+              </label>
+              <label><span data-s="save.theme">Theme</span>
+                <select id="theme">
+                  <option value="neon">Neon</option>
+                  <option value="folk-neon">Folk neon</option>
+                </select>
+              </label>
+              <label><span data-s="field.music">Music</span>
+                <select id="music"></select>
+              </label>
+            </div>
+            <div class="row">
+              <button type="button" id="save-btn" class="cta small" data-s="save.save">Save to my routines</button>
+              <button type="button" id="download-btn" class="pill" data-s="save.download">Download JSON</button>
+            </div>
+            <p id="save-status" class="help" aria-live="polite"></p>
+          </section>
+
+          <section class="panel" id="p-mine">
+            <h2 data-s="mine.title">My routines</h2>
+            <div id="mine-list" class="mine-list"></div>
+            <label class="pill file small">
+              <span data-s="mine.import">Import JSON</span>
+              <input type="file" id="import-input" accept="application/json,.json" hidden />
+            </label>
+            <p id="mine-status" class="help" aria-live="polite"></p>
+          </section>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="/src/studio/main.ts"></script>
+  </body>
+</html>

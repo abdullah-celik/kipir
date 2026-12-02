@@ -72,5 +72,7 @@
   "lobby.best": "Best",
   "lobby.noBest": "No score yet",
   "results.newBest": "New best!",
-  "layout.swap": "Swap coach and camera"
+  "layout.swap": "Swap coach and camera",
+  "lobby.mine": "Mine",
+  "settings.studio": "🎬 Routine Studio: make your own routine"
 }

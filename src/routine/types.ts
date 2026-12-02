@@ -101,6 +101,8 @@ export interface Routine {
   song: SongSpec;
   moves: Move[];
   credits: string;
+  /** Made in the Routine Studio and saved on this device. */
+  custom?: boolean;
 }
 
 export function routineBeats(r: Routine): number {

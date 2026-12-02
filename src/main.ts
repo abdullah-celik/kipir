@@ -9,7 +9,7 @@ import { DIFFICULTIES, TOLERANCE, parseDifficulty, type Difficulty } from './sco
 import { applyTranslations, getLang, onLangChange, setLang, t, type MessageKey } from './i18n';
 import { isFullBodyVisible, type Pose } from './pose/landmarks';
 import { PoseTracker, type ModelVariant } from './pose/tracker';
-import { ROUTINES, findRoutine } from './routine/routines';
+import { allRoutines, findRoutine } from './routine/routines';
 import type { PoseAngles, Routine } from './routine/types';
 import { drawCoachPanel, type Ghost } from './render/coach';
 import { getBest, recordScore } from './game/highscores';
@@ -173,7 +173,7 @@ function setOffset(ms: number): void {
 function renderRoutineList(): void {
   const lang = getLang();
   els.routineList.replaceChildren(
-    ...ROUTINES.map((r) => {
+    ...allRoutines().map((r) => {
       const best = getBest(r.id, state.difficulty);
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -184,6 +184,7 @@ function renderRoutineList(): void {
       const level = '●'.repeat(r.level) + '○'.repeat(3 - r.level);
       btn.innerHTML = `
         <strong></strong>
+        ${r.custom ? `<span class="mine-badge">${t('lobby.mine')}</span>` : ''}
         <span class="meta"><span class="level" title="${t('lobby.level')}">${level}</span> · ${r.bpm} BPM</span>
         <span class="best"></span>`;
       btn.querySelector('strong')!.textContent = r.title[lang];
