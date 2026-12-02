@@ -53,7 +53,41 @@
             <span><span data-i18n="hud.people">People</span> <b id="hud-people">0</b></span>
             <span id="hud-delegate" class="muted"></span>
           </div>
+          <canvas id="coach" hidden></canvas>
+
+          <div id="game-hud" hidden>
+            <div class="progress"><div id="progress-bar"></div></div>
+            <div class="scores">
+              <div class="score p1"><small>P1</small><b id="score-1">0</b><span id="combo-1" class="combo"></span></div>
+              <div class="score p2"><small>P2</small><b id="score-2">0</b><span id="combo-2" class="combo"></span></div>
+            </div>
+          </div>
+          <div id="countdown" class="countdown" hidden></div>
+
           <p id="status" class="status" aria-live="polite"></p>
+
+          <div id="lobby" class="lobby">
+            <div class="routine-card">
+              <small data-i18n="lobby.routine">Routine</small>
+              <strong id="routine-title"></strong>
+              <span id="routine-meta" class="muted"></span>
+            </div>
+            <button type="button" id="play-btn" class="cta" disabled data-i18n="lobby.preparing">Preparing music…</button>
+            <p id="lobby-error" class="error" role="alert" hidden></p>
+          </div>
+
+          <div id="results" class="overlay" hidden>
+            <div class="card results-card">
+              <h2 data-i18n="results.title">Results</h2>
+              <p id="winner" class="winner" hidden></p>
+              <div id="results-body" class="results-body"></div>
+              <div class="results-actions">
+                <button type="button" id="again-btn" class="cta" data-i18n="results.again">Play again</button>
+                <button type="button" id="back-btn" class="pill" data-i18n="results.back">Back</button>
+              </div>
+            </div>
+          </div>
+
           <button type="button" id="stop-btn" class="pill stop" data-i18n="controls.stop">Stop</button>
           <div id="rotate-hint" class="overlay" hidden>
             <div class="card">

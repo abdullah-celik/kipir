@@ -334,3 +334,269 @@ main {
     left: 24px;
   }
 }
+
+/* ---------- M1: coach, lobby, game HUD, results ---------- */
+#coach {
+  position: absolute;
+  top: 56px;
+  right: 28px;
+  width: clamp(120px, 26%, 280px);
+  aspect-ratio: 3 / 4;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+}
+
+@media (orientation: portrait) {
+  #coach {
+    width: clamp(110px, 36%, 220px);
+  }
+}
+
+.lobby {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 20px;
+  max-width: calc(100% - 64px);
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+}
+
+.lobby .error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: center;
+}
+
+.routine-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+}
+
+.routine-card small {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.routine-card strong {
+  font-size: 1.15rem;
+}
+
+.routine-card .muted {
+  font-size: 0.85rem;
+}
+
+.lobby .cta {
+  min-height: 48px;
+}
+
+#game-hud {
+  position: absolute;
+  inset: 0 16px auto 16px;
+  pointer-events: none;
+}
+
+.progress {
+  height: 6px;
+  margin: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+#progress-bar {
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  box-shadow: 0 0 10px var(--accent);
+}
+
+.scores {
+  position: absolute;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+}
+
+.score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 110px;
+  padding: 6px 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
+.score small {
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.score.p1 small {
+  color: var(--player1);
+}
+
+.score.p2 small {
+  color: var(--player2);
+}
+
+.score b {
+  font-size: 1.6rem;
+  line-height: 1.1;
+}
+
+.combo {
+  min-height: 1em;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--accent-2);
+}
+
+.countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  font-size: clamp(4rem, 18vw, 10rem);
+  font-weight: 900;
+  color: var(--text);
+  text-shadow: 0 0 30px var(--accent), 0 0 60px var(--accent-2);
+}
+
+.countdown:empty {
+  display: none;
+}
+
+.countdown.pulse {
+  animation: count-pulse 0.5s ease-out;
+}
+
+@keyframes count-pulse {
+  from {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.results-card {
+  max-width: 640px;
+  width: 100%;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+}
+
+.results-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.6rem;
+}
+
+.winner {
+  margin: 0 0 12px;
+  font-size: 1.3rem;
+  font-weight: 900;
+  color: var(--accent-2);
+  text-shadow: 0 0 14px var(--accent-2);
+}
+
+.results-body {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+
+.result {
+  flex: 1 1 220px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.result h3 {
+  margin: 0 0 4px;
+}
+
+.result.p1 h3 {
+  color: var(--player1);
+}
+
+.result.p2 h3 {
+  color: var(--player2);
+}
+
+.stars {
+  font-size: 1.6rem;
+  letter-spacing: 0.1em;
+  color: var(--accent-2);
+}
+
+.big-score {
+  font-size: 2.4rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px 16px;
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.counts li {
+  display: flex;
+  justify-content: space-between;
+}
+
+.results-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .lobby {
+    bottom: 72px;
+  }
+  .score {
+    min-width: 84px;
+  }
+  .score b {
+    font-size: 1.25rem;
+  }
+}

@@ -1,9 +1,17 @@
 import './style.css';
+import { renderSong } from './audio/synth';
+import { SongPlayer } from './audio/player';
 import { CameraError, startCamera, stopCamera } from './camera/camera';
+import { GameSession } from './game/session';
 import { applyTranslations, getLang, onLangChange, setLang, t, type MessageKey } from './i18n';
 import { isFullBodyVisible, type Pose } from './pose/landmarks';
 import { PoseTracker, type ModelVariant } from './pose/tracker';
+import { neonWarmup } from './routine/routines/neonWarmup';
+import type { Routine } from './routine/types';
+import { drawCoachPanel } from './render/coach';
+import { drawPopups } from './render/popups';
 import { drawMirroredVideo, drawPlayerLabel, drawSkeleton } from './render/skeleton';
+import type { Rating } from './scoring/judge';
 import { loadPref, savePref } from './ui/prefs';
 import { applyTheme, initialTheme, readThemeColors, type Theme, type ThemeColors } from './ui/theme';
 
@@ -17,6 +25,7 @@ const els = {
   startError: $('#start-error'),
   video: $<HTMLVideoElement>('#cam'),
   canvas: $<HTMLCanvasElement>('#view'),
+  coach: $<HTMLCanvasElement>('#coach'),
   status: $('#status'),
   fps: $('#hud-fps'),
   people: $('#hud-people'),
@@ -26,27 +35,78 @@ const els = {
   modelSelect: $<HTMLSelectElement>('#model-select'),
   langToggle: $<HTMLButtonElement>('#lang-toggle'),
   playerButtons: document.querySelectorAll<HTMLButtonElement>('[data-players]'),
+  lobby: $('#lobby'),
+  playBtn: $<HTMLButtonElement>('#play-btn'),
+  lobbyError: $('#lobby-error'),
+  routineTitle: $('#routine-title'),
+  routineMeta: $('#routine-meta'),
+  gameHud: $('#game-hud'),
+  progressBar: $('#progress-bar'),
+  scoreP2: $('.score.p2'),
+  countdown: $('#countdown'),
+  results: $('#results'),
+  resultsBody: $('#results-body'),
+  winner: $('#winner'),
+  againBtn: $<HTMLButtonElement>('#again-btn'),
+  backBtn: $<HTMLButtonElement>('#back-btn'),
 };
 
 const ctx = els.canvas.getContext('2d')!;
+const coachCtx = els.coach.getContext('2d')!;
+
+type Phase = 'start' | 'lobby' | 'playing' | 'results';
 
 const state = {
+  phase: 'start' as Phase,
   players: loadPref('players') === '2' ? 2 : 1,
   model: (loadPref('model') === 'full' ? 'full' : 'lite') as ModelVariant,
   theme: initialTheme(),
   colors: null as ThemeColors | null,
   stream: null as MediaStream | null,
   tracker: null as PoseTracker | null,
-  running: false,
+  routine: neonWarmup as Routine,
+  songBuffer: null as AudioBuffer | null,
+  songPromise: null as Promise<AudioBuffer> | null,
+  song: new SongPlayer(),
+  session: null as GameSession | null,
+  poses: [] as Pose[],
   busy: false,
   rafId: 0,
   lastVideoTime: -1,
   frames: 0,
   fpsWindowStart: 0,
   statusKey: '' as MessageKey | '',
+  countdownText: '',
 };
 
-// ---------- UI setup ----------
+// ---------- Helpers ----------
+
+function colors(): ThemeColors {
+  return (state.colors ??= readThemeColors());
+}
+
+function ratingColor(r: Rating): string {
+  const c = colors();
+  return r === 'perfect' ? c.ok : r === 'great' ? c.accent2 : r === 'ok' ? c.text : c.error;
+}
+
+function setPhase(phase: Phase): void {
+  state.phase = phase;
+  const inStage = phase !== 'start';
+  els.startScreen.hidden = inStage;
+  els.stage.hidden = !inStage;
+  els.lobby.hidden = phase !== 'lobby';
+  els.status.hidden = phase !== 'lobby';
+  els.gameHud.hidden = phase !== 'playing';
+  els.coach.hidden = phase === 'start' || phase === 'results';
+  els.results.hidden = phase !== 'results';
+  els.countdown.hidden = phase !== 'playing';
+  els.scoreP2.hidden = state.players < 2;
+  els.playerButtons.forEach((b) => (b.disabled = phase === 'playing'));
+  els.modelSelect.disabled = phase === 'playing';
+  els.themeSelect.disabled = phase === 'playing';
+  updateRotateHint();
+}
 
 function renderControls(): void {
   els.playerButtons.forEach((b) =>
@@ -56,6 +116,9 @@ function renderControls(): void {
   els.modelSelect.value = state.model;
   els.langToggle.textContent = getLang() === 'en' ? 'TR' : 'EN';
   els.langToggle.title = t('controls.language');
+  els.routineTitle.textContent = state.routine.title[getLang()];
+  els.routineMeta.textContent = `${state.routine.bpm} BPM · ${state.routine.moves.length} ${t('lobby.moves')}`;
+  els.playBtn.textContent = state.songBuffer ? t('lobby.play') : t('lobby.preparing');
 }
 
 function setStatus(key: MessageKey | ''): void {
@@ -67,24 +130,29 @@ function setStatus(key: MessageKey | ''): void {
 
 function updateRotateHint(): void {
   const portrait = window.matchMedia('(orientation: portrait)').matches;
-  els.rotateHint.hidden = !(state.running && state.players === 2 && portrait);
+  els.rotateHint.hidden = !(state.phase !== 'start' && state.players === 2 && portrait);
 }
 
-function showError(err: unknown): void {
-  const key: MessageKey =
-    err instanceof CameraError ? (`error.${err.kind}` as MessageKey) : 'error.model';
-  console.error(err);
-  els.startError.textContent = t(key);
-  els.startError.dataset.key = key;
-  els.startError.hidden = false;
+function showError(target: HTMLElement, key: MessageKey, err?: unknown): void {
+  if (err) console.error(err);
+  target.textContent = t(key);
+  target.dataset.key = key;
+  target.hidden = false;
 }
+
+function applyActiveTheme(theme: Theme): void {
+  applyTheme(theme);
+  state.colors = readThemeColors();
+}
+
+// ---------- Controls ----------
 
 els.playerButtons.forEach((btn) =>
   btn.addEventListener('click', async () => {
     state.players = Number(btn.dataset.players);
     savePref('players', String(state.players));
     renderControls();
-    updateRotateHint();
+    setPhase(state.phase);
     state.statusKey = '';
     if (state.tracker) await state.tracker.setNumPoses(state.players);
   }),
@@ -92,15 +160,13 @@ els.playerButtons.forEach((btn) =>
 
 els.themeSelect.addEventListener('change', () => {
   state.theme = els.themeSelect.value as Theme;
-  applyTheme(state.theme);
-  state.colors = readThemeColors();
+  applyActiveTheme(state.theme);
 });
 
 els.modelSelect.addEventListener('change', async () => {
   state.model = els.modelSelect.value as ModelVariant;
   savePref('model', state.model);
   if (!state.tracker) return;
-  // Swap the model while running.
   state.busy = true;
   const old = state.tracker;
   try {
@@ -122,30 +188,40 @@ onLangChange(() => {
   const key = state.statusKey;
   state.statusKey = '';
   setStatus(key);
-  const errKey = els.startError.dataset.key as MessageKey | undefined;
-  if (errKey && !els.startError.hidden) els.startError.textContent = t(errKey);
+  for (const el of [els.startError, els.lobbyError]) {
+    const errKey = el.dataset.key as MessageKey | undefined;
+    if (errKey && !el.hidden) el.textContent = t(errKey);
+  }
+  if (state.phase === 'results') renderResults();
 });
 
 window.matchMedia('(orientation: portrait)').addEventListener('change', updateRotateHint);
 
-// ---------- Start / stop ----------
+// ---------- Camera start / stop ----------
 
-els.startBtn.addEventListener('click', start);
-els.stopBtn.addEventListener('click', stop);
+els.startBtn.addEventListener('click', startCameraFlow);
+els.stopBtn.addEventListener('click', () => {
+  if (state.phase === 'playing' || state.phase === 'results') backToLobby();
+  else stopCameraFlow();
+});
 
-async function start(): Promise<void> {
+async function startCameraFlow(): Promise<void> {
   els.startError.hidden = true;
   els.startBtn.disabled = true;
   els.startBtn.textContent = t('start.loading');
+  prepareSong();
   try {
-    // Ask for the camera first so the permission prompt appears right away.
     state.stream = await startCamera(els.video);
     state.tracker ??= await PoseTracker.create(state.model, state.players);
     els.delegate.textContent = `${state.model} · ${state.tracker.delegate}`;
   } catch (err) {
     stopCamera(state.stream);
     state.stream = null;
-    showError(err);
+    showError(
+      els.startError,
+      err instanceof CameraError ? (`error.${err.kind}` as MessageKey) : 'error.model',
+      err,
+    );
     els.startBtn.disabled = false;
     els.startBtn.textContent = t('start.button');
     return;
@@ -153,60 +229,196 @@ async function start(): Promise<void> {
 
   els.startBtn.disabled = false;
   els.startBtn.textContent = t('start.button');
-  els.startScreen.hidden = true;
-  els.stage.hidden = false;
-  state.colors = readThemeColors();
-  state.running = true;
   state.lastVideoTime = -1;
   state.fpsWindowStart = performance.now();
   state.frames = 0;
-  updateRotateHint();
+  setPhase('lobby');
+  cancelAnimationFrame(state.rafId);
   state.rafId = requestAnimationFrame(frame);
 }
 
-function stop(): void {
-  state.running = false;
+function stopCameraFlow(): void {
   cancelAnimationFrame(state.rafId);
   stopCamera(state.stream);
   state.stream = null;
   els.video.srcObject = null;
-  els.stage.hidden = true;
-  els.startScreen.hidden = false;
+  state.poses = [];
   setStatus('');
-  updateRotateHint();
+  setPhase('start');
+}
+
+// ---------- Music ----------
+
+function prepareSong(): void {
+  if (state.songPromise) return;
+  state.songPromise = renderSong(state.routine);
+  state.songPromise
+    .then((buffer) => {
+      state.songBuffer = buffer;
+      els.playBtn.disabled = false;
+      renderControls();
+    })
+    .catch((err) => {
+      state.songPromise = null;
+      showError(els.lobbyError, 'error.audio', err);
+    });
+}
+
+// ---------- Game flow ----------
+
+els.playBtn.addEventListener('click', startGame);
+els.againBtn.addEventListener('click', startGame);
+els.backBtn.addEventListener('click', backToLobby);
+
+async function startGame(): Promise<void> {
+  if (!state.songBuffer) return;
+  els.lobbyError.hidden = true;
+  state.session?.stop();
+  applyActiveTheme(state.routine.theme);
+  els.themeSelect.value = state.routine.theme;
+  try {
+    await state.song.play(state.songBuffer);
+  } catch (err) {
+    showError(els.lobbyError, 'error.audio', err);
+    return;
+  }
+  state.session = new GameSession(state.routine, state.players, state.song);
+  state.countdownText = '';
+  setPhase('playing');
+}
+
+function backToLobby(): void {
+  state.session?.stop();
+  state.session = null;
+  state.statusKey = '';
+  setPhase('lobby');
+}
+
+function finishGame(): void {
+  renderResults();
+  setPhase('results');
+}
+
+function renderResults(): void {
+  const session = state.session;
+  if (!session) return;
+  const stars = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
+  els.resultsBody.innerHTML = session.judges
+    .map((j, i) => {
+      const counts = (['perfect', 'great', 'ok', 'miss'] as Rating[])
+        .map(
+          (r) =>
+            `<li><span style="color:${ratingColor(r)}">${t(`rating.${r}` as MessageKey)}</span><b>${j.counts[r]}</b></li>`,
+        )
+        .join('');
+      return `
+        <section class="result p${i + 1}">
+          ${session.judges.length > 1 ? `<h3>${t('results.player')} ${i + 1}</h3>` : ''}
+          <div class="stars" aria-label="${j.stars}/5">${stars(j.stars)}</div>
+          <div class="big-score">${j.score.toLocaleString(getLang())}</div>
+          <ul class="counts">${counts}</ul>
+          <p class="muted">${t('results.accuracy')}: ${Math.round(j.accuracy * 100)}% · ${t('results.maxCombo')}: ${j.maxCombo}</p>
+        </section>`;
+    })
+    .join('');
+
+  if (session.judges.length === 2) {
+    const [a, b] = session.judges.map((j) => j.score);
+    els.winner.textContent = t(a > b ? 'results.p1wins' : b > a ? 'results.p2wins' : 'results.tie');
+    els.winner.hidden = false;
+  } else {
+    els.winner.hidden = true;
+  }
 }
 
 // ---------- Render loop ----------
 
 function frame(now: number): void {
-  if (!state.running) return;
   state.rafId = requestAnimationFrame(frame);
-
   const { video, canvas } = els;
   if (!video.videoWidth || state.busy || !state.tracker) return;
-  if (video.currentTime === state.lastVideoTime) return;
-  state.lastVideoTime = video.currentTime;
 
-  if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+  if (video.currentTime !== state.lastVideoTime) {
+    state.lastVideoTime = video.currentTime;
+    if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+    }
+    state.poses = state.tracker.detect(video, now).slice(0, state.players);
+    updateFps(now);
   }
 
-  const poses = state.tracker.detect(video, now).slice(0, state.players);
+  const session = state.phase === 'playing' ? state.session : null;
+  if (session && session.update(now, state.poses, canvas.width, canvas.height)) {
+    finishGame();
+  }
 
+  // Camera + skeletons
   drawMirroredVideo(ctx, video, 0.45);
-  const colors = state.colors ?? readThemeColors();
-  poses.forEach((pose, i) => {
-    const color = i === 0 ? colors.player1 : colors.player2;
-    const glow = i === 0 ? colors.glow1 : colors.glow2;
+  const c = colors();
+  state.poses.forEach((pose, i) => {
+    const color = i === 0 ? c.player1 : c.player2;
+    const glow = i === 0 ? c.glow1 : c.glow2;
     drawSkeleton(ctx, pose, { color, glow, lineWidth: 8 });
     if (state.players === 2) drawPlayerLabel(ctx, pose, `P${i + 1}`, color);
   });
 
-  updateHud(now, poses);
+  if (session) {
+    drawPopups(ctx, session.popups, state.poses, state.players, now, (r) => t(`rating.${r}` as MessageKey), ratingColor);
+    updateGameHud(session);
+  }
+
+  // In the lobby the coach stands still and previews the first moves.
+  if (!els.coach.hidden) drawCoach(session ? session.beat : -1);
+
+  if (state.phase === 'lobby') updateLobbyStatus();
 }
 
-function updateHud(now: number, poses: Pose[]): void {
+function drawCoach(beat: number): void {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(els.coach.clientWidth * dpr);
+  const h = Math.round(els.coach.clientHeight * dpr);
+  if (!w || !h) return;
+  if (els.coach.width !== w || els.coach.height !== h) {
+    els.coach.width = w;
+    els.coach.height = h;
+  }
+  const c = colors();
+  drawCoachPanel(coachCtx, state.routine, beat, {
+    coach: c.accent,
+    coachGlow: c.accent,
+    muted: c.muted,
+    accent: c.accent2,
+  });
+}
+
+function updateGameHud(session: GameSession): void {
+  els.progressBar.style.width = `${(session.progress * 100).toFixed(1)}%`;
+  session.judges.forEach((j, i) => {
+    $(`#score-${i + 1}`).textContent = j.score.toLocaleString(getLang());
+    $(`#combo-${i + 1}`).textContent = j.combo >= 3 ? `×${j.combo} ${t('game.combo')}` : '';
+  });
+
+  // Count-in: 3, 2, 1, Go! on the four click beats.
+  const beat = Math.floor(session.beat);
+  const countIn = state.routine.countInBeats;
+  let text = '';
+  if (session.time >= 0 && beat < countIn) {
+    const left = countIn - 1 - beat;
+    text = left > 0 ? String(left) : t('game.go');
+  }
+  if (text !== state.countdownText) {
+    state.countdownText = text;
+    els.countdown.textContent = text;
+    els.countdown.classList.remove('pulse');
+    if (text) {
+      void els.countdown.offsetWidth; // restart the CSS animation
+      els.countdown.classList.add('pulse');
+    }
+  }
+}
+
+function updateFps(now: number): void {
   state.frames++;
   const elapsed = now - state.fpsWindowStart;
   if (elapsed >= 500) {
@@ -214,8 +426,11 @@ function updateHud(now: number, poses: Pose[]): void {
     state.frames = 0;
     state.fpsWindowStart = now;
   }
-  els.people.textContent = String(poses.length);
+  els.people.textContent = String(state.poses.length);
+}
 
+function updateLobbyStatus(): void {
+  const poses = state.poses;
   if (poses.length === 0) return setStatus('status.noPerson');
   if (!poses.every(isFullBodyVisible)) return setStatus('status.stepBack');
   if (state.players === 2 && poses.length < 2) return setStatus('status.waitingP2');
@@ -224,6 +439,10 @@ function updateHud(now: number, poses: Pose[]): void {
 
 // ---------- Boot ----------
 
+// Dev-only handle for debugging in the console (stripped from production builds).
+if (import.meta.env.DEV) Object.assign(window, { __kipir: state });
+
 applyTheme(state.theme);
 applyTranslations();
 renderControls();
+setPhase('start');

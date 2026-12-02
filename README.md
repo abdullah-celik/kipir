@@ -4,7 +4,14 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
-## Status: M0 (setup)
+## Status: M1 (core game loop)
+
+- One routine, *Neon Warm-up* (112 BPM, 68 moves), with music generated in the browser (no licensing)
+- Animated skeleton coach with a strip previewing the next moves
+- Scoring by limb angles: PERFECT / GREAT / OK / MISS, combo, score, 0–5 stars
+- Countdown, progress bar, results screen (2-player shows the winner)
+
+### From M0
 
 - Camera + live neon skeleton overlay (mirrored)
 - 1 or 2 players in the same frame (P1 = left, P2 = right)
@@ -35,6 +42,10 @@ src/
   pose/     MediaPipe tracker, landmark helpers, One Euro smoothing
   render/   canvas drawing (mirrored video, skeletons)
   i18n/     en.json / tr.json + tiny t() helper
+  routine/  routine format, key poses, routines/
+  audio/    song synthesizer + player (audio clock = game clock)
+  scoring/  angle matching + judge
+  game/     game session
   ui/       theme + preferences
 scripts/copy-wasm.mjs   copies MediaPipe WASM into public/ (runs before dev/build)
 ```
