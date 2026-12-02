@@ -11,7 +11,9 @@ import { isFullBodyVisible, type Pose } from './pose/landmarks';
 import { PoseTracker, type ModelVariant } from './pose/tracker';
 import { allRoutines, findRoutine } from './routine/routines';
 import type { PoseAngles, Routine } from './routine/types';
-import { drawCoachPanel, type Ghost } from './render/coach';
+import { drawCoachPanel, drawUpcomingOverlay, type Ghost } from './render/coach';
+import { YouTubeClock, YouTubeError, YouTubeVideo } from './youtube/youtube';
+import type { SongClock } from './game/session';
 import { getBest, recordScore } from './game/highscores';
 import { poseToAngles } from './scoring/angles';
 import { drawPopups } from './render/popups';
@@ -45,6 +47,10 @@ const els = {
   lobbyError: $('#lobby-error'),
   routineList: $('#routine-list'),
   swapBtn: $<HTMLButtonElement>('#swap-btn'),
+  ytWrap: $('#yt-wrap'),
+  gameYt: $('#game-yt'),
+  speedWrap: $('#speed-wrap'),
+  speed: $<HTMLSelectElement>('#speed'),
   gameHud: $('#game-hud'),
   progressBar: $('#progress-bar'),
   scoreP2: $('.score.p2'),
@@ -90,6 +96,10 @@ const state = {
   layout: (loadPref('layout') === 'camera' ? 'camera' : 'coach') as 'coach' | 'camera',
   playerAngles: [] as PoseAngles[],
   newBest: [] as boolean[],
+  /** Player for the selected dance-along routine's YouTube video. */
+  yt: null as YouTubeVideo | null,
+  ytLoading: null as string | null,
+  ytError: null as MessageKey | null,
   song: new SongPlayer(),
   session: null as GameSession | null,
   poses: [] as Pose[],
@@ -138,6 +148,10 @@ function setPhase(phase: Phase): void {
   els.scoreP2.hidden = state.players < 2;
   els.playerButtons.forEach((b) => (b.disabled = phase === 'playing'));
   els.settingsBtn.disabled = phase === 'playing';
+  const yt = !!state.routine.youtube && phase !== 'start';
+  els.stage.classList.toggle('yt', yt);
+  els.ytWrap.hidden = !yt;
+  els.speedWrap.hidden = !state.routine.youtube;
   els.hudDebug.hidden = !state.debug;
   updateRotateHint();
 }
@@ -150,8 +164,9 @@ function renderControls(): void {
   els.modelSelect.value = state.model;
   els.langToggle.textContent = getLang() === 'en' ? 'TR' : 'EN';
   els.langToggle.title = t('controls.language');
-  const ready = state.songs.has(state.routine.id);
-  els.playBtn.textContent = ready ? t('lobby.play') : t('lobby.preparing');
+  const yt = state.routine.youtube;
+  const ready = yt ? state.yt?.videoId === yt.videoId && !state.ytLoading : state.songs.has(state.routine.id);
+  els.playBtn.textContent = ready ? t('lobby.play') : t(yt ? 'lobby.loadingVideo' : 'lobby.preparing');
   els.playBtn.disabled = !ready;
   renderRoutineList();
   els.difficultyButtons.forEach((b) =>
@@ -185,6 +200,7 @@ function renderRoutineList(): void {
       btn.innerHTML = `
         <strong></strong>
         ${r.custom ? `<span class="mine-badge">${t('lobby.mine')}</span>` : ''}
+        ${r.youtube ? `<span class="mine-badge yt">${t('lobby.youtube')}</span>` : ''}
         <span class="meta"><span class="level" title="${t('lobby.level')}">${level}</span> · ${r.bpm} BPM</span>
         <span class="best"></span>`;
       btn.querySelector('strong')!.textContent = r.title[lang];
@@ -205,6 +221,7 @@ function selectRoutine(r: Routine): void {
   state.theme = r.theme;
   prepareSong(r);
   renderControls();
+  setPhase(state.phase);
 }
 
 function applyLayout(): void {
@@ -213,6 +230,8 @@ function applyLayout(): void {
   els.coach.classList.toggle('pip', !coachMain);
   els.canvas.classList.toggle('main', !coachMain);
   els.canvas.classList.toggle('pip', coachMain);
+  els.ytWrap.classList.toggle('main', coachMain);
+  els.ytWrap.classList.toggle('pip', !coachMain);
 }
 
 function swapLayout(): void {
@@ -401,6 +420,7 @@ async function startCameraFlow(): Promise<void> {
 }
 
 function stopCameraFlow(): void {
+  state.yt?.pause();
   cancelAnimationFrame(state.rafId);
   stopCamera(state.stream);
   state.stream = null;
@@ -414,6 +434,10 @@ function stopCameraFlow(): void {
 // ---------- Music ----------
 
 function prepareSong(routine: Routine): void {
+  if (routine.youtube) {
+    void prepareYouTube(routine);
+    return;
+  }
   if (state.songJobs.has(routine.id)) return;
   const job = renderSong(routine);
   state.songJobs.set(routine.id, job);
@@ -428,6 +452,36 @@ function prepareSong(routine: Routine): void {
     });
 }
 
+/** Loads the routine's YouTube video into the stage (reused while it stays selected). */
+async function prepareYouTube(routine: Routine): Promise<void> {
+  const id = routine.youtube!.videoId;
+  if (state.yt?.videoId === id || state.ytLoading === id) return;
+  state.yt?.destroy();
+  state.yt = null;
+  state.ytLoading = id;
+  els.lobbyError.hidden = true;
+  renderControls();
+  try {
+    const video = await YouTubeVideo.create(els.gameYt, id);
+    if (state.ytLoading !== id) {
+      video.destroy(); // another routine was chosen meanwhile
+      return;
+    }
+    state.yt = video;
+    video.seek(routine.youtube!.start);
+    video.onError((err) => showError(els.lobbyError, err.embedBlocked ? 'error.ytBlocked' : 'error.ytFailed', err));
+  } catch (err) {
+    showError(
+      els.lobbyError,
+      err instanceof YouTubeError && err.embedBlocked ? 'error.ytBlocked' : 'error.ytFailed',
+      err,
+    );
+  } finally {
+    if (state.ytLoading === id) state.ytLoading = null;
+    renderControls();
+  }
+}
+
 // ---------- Game flow ----------
 
 els.playBtn.addEventListener('click', startGame);
@@ -435,20 +489,34 @@ els.againBtn.addEventListener('click', startGame);
 els.backBtn.addEventListener('click', backToLobby);
 
 async function startGame(): Promise<void> {
-  const buffer = state.songs.get(state.routine.id);
-  if (!buffer) return;
+  const routine = state.routine;
   els.lobbyError.hidden = true;
   state.session?.stop();
-  applyActiveTheme(state.routine.theme);
-  els.themeSelect.value = state.routine.theme;
-  state.theme = state.routine.theme;
-  try {
-    await state.song.play(buffer);
-  } catch (err) {
-    showError(els.lobbyError, 'error.audio', err);
-    return;
+  applyActiveTheme(routine.theme);
+  els.themeSelect.value = routine.theme;
+  state.theme = routine.theme;
+
+  let clock: SongClock;
+  if (routine.youtube) {
+    // Dance-along: the YouTube video is the music and the clock.
+    const video = state.yt;
+    if (!video || video.videoId !== routine.youtube.videoId) return;
+    video.seek(routine.youtube.start);
+    video.setRate(Number(els.speed.value) || 1);
+    video.play();
+    clock = new YouTubeClock(video, routine.youtube.offset);
+  } else {
+    const buffer = state.songs.get(routine.id);
+    if (!buffer) return;
+    try {
+      await state.song.play(buffer);
+    } catch (err) {
+      showError(els.lobbyError, 'error.audio', err);
+      return;
+    }
+    clock = state.song;
   }
-  state.session = new GameSession(state.routine, state.players, state.song, {
+  state.session = new GameSession(routine, state.players, clock, {
     tolerance: TOLERANCE[state.difficulty],
     offsetMs: state.offsetMs,
   });
@@ -465,6 +533,7 @@ function backToLobby(): void {
 }
 
 function finishGame(): void {
+  state.yt?.pause();
   const session = state.session;
   if (session) {
     state.newBest = session.judges.map((j) =>
@@ -619,13 +688,13 @@ function drawCoach(beat: number): void {
     angles,
     color: i === 0 ? c.player1 : c.player2,
   }));
-  drawCoachPanel(
-    coachCtx,
-    state.routine,
-    beat,
-    { coach: c.accent, coachGlow: c.accent, muted: c.muted, accent: c.accent2 },
-    ghosts,
-  );
+  const coachColors = { coach: c.accent, coachGlow: c.accent, muted: c.muted, accent: c.accent2 };
+  if (state.routine.youtube) {
+    // The video is the coach; just show what's coming next.
+    drawUpcomingOverlay(coachCtx, state.routine, beat, coachColors);
+  } else {
+    drawCoachPanel(coachCtx, state.routine, beat, coachColors, ghosts);
+  }
 }
 
 function updateGameHud(session: GameSession): void {
@@ -635,13 +704,23 @@ function updateGameHud(session: GameSession): void {
     $(`#combo-${i + 1}`).textContent = j.combo >= 3 ? `×${j.combo} ${t('game.combo')}` : '';
   });
 
-  // Count-in: 3, 2, 1, Go! on the four click beats.
-  const beat = Math.floor(session.beat);
-  const countIn = state.routine.countInBeats;
   let text = '';
-  if (session.time >= 0 && beat < countIn) {
-    const left = countIn - 1 - beat;
-    text = left > 0 ? String(left) : t('game.go');
+  if (state.routine.youtube) {
+    // Dance-along: count down the last 3 seconds before the first move.
+    const spb = 60 / state.routine.bpm;
+    const left = state.routine.moves[0].beat * spb - session.time;
+    // The video reports a stale time for a moment after seeking; skip that.
+    const rate = state.yt?.playing && performance.now() - session.startedAt > 500 ? 1 : 0;
+    if (rate && left > 0 && left <= 3) text = String(Math.ceil(left));
+    else if (rate && left <= 0 && left > -0.6) text = t('game.go');
+  } else {
+    // Count-in: 3, 2, 1, Go! on the four click beats.
+    const beat = Math.floor(session.beat);
+    const countIn = state.routine.countInBeats;
+    if (session.time >= 0 && beat < countIn) {
+      const left = countIn - 1 - beat;
+      text = left > 0 ? String(left) : t('game.go');
+    }
   }
   if (text !== state.countdownText) {
     state.countdownText = text;

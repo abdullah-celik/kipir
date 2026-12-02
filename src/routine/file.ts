@@ -1,7 +1,7 @@
 import { LEAD_IN_BARS, MUSIC_PRESETS, buildSong, type MusicPreset } from '../audio/presets';
 import type { Theme } from '../ui/theme';
 import { loadPref, savePref } from '../ui/prefs';
-import { SEGMENTS, type Move, type PoseAngles, type Routine, type Segment } from './types';
+import { SEGMENTS, type Move, type PoseAngles, type Routine, type Segment, type YouTubeLink } from './types';
 
 /**
  * Portable routine format: what the Routine Studio exports and what can be
@@ -22,6 +22,8 @@ export interface RoutineFile {
   credits: string;
   source?: { url?: string; author?: string; license: string };
   createdAt?: string;
+  /** Dance-along routine: plays over this YouTube video (music preset unused). */
+  youtube?: YouTubeLink;
 }
 
 export const BEATS_PER_BAR = 4;
@@ -42,6 +44,7 @@ export function routineFromFile(f: RoutineFile, custom = false): Routine {
     song: buildSong(f.music, bodyBars),
     moves: f.moves,
     custom,
+    youtube: f.youtube,
   };
 }
 
@@ -101,6 +104,13 @@ export function validateRoutineFile(x: unknown): RoutineFile | null {
       author: s.author as string | undefined,
     };
   }
+  let youtube: YouTubeLink | undefined;
+  if (x.youtube !== undefined) {
+    const y = x.youtube;
+    if (!isObj(y) || typeof y.videoId !== 'string' || !/^[\w-]{11}$/.test(y.videoId)) return null;
+    if (!num(y.offset, -3600, 36000) || !num(y.start, 0, 36000)) return null;
+    youtube = { videoId: y.videoId, offset: y.offset as number, start: y.start as number };
+  }
   return {
     format: 'kipir-routine',
     version: 1,
@@ -114,6 +124,7 @@ export function validateRoutineFile(x: unknown): RoutineFile | null {
     credits: str(x.credits, 300) ? (x.credits as string) : '',
     source,
     createdAt: str(x.createdAt, 40) ? (x.createdAt as string) : undefined,
+    youtube,
   };
 }
 

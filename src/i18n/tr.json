@@ -74,5 +74,11 @@
   "results.newBest": "Yeni rekor!",
   "layout.swap": "Koç ve kamerayı değiştir",
   "lobby.mine": "Benim",
-  "settings.studio": "🎬 Koreografi Stüdyosu: kendi koreografini yap"
+  "settings.studio": "🎬 Koreografi Stüdyosu: kendi koreografini yap",
+  "lobby.speed": "Hız",
+  "lobby.youtube": "▶ YouTube",
+  "lobby.loadingVideo": "Video yükleniyor…",
+  "error.ytBlocked": "Bu YouTube videosu burada oynatılamıyor (yerleştirme kapalı).",
+  "error.ytFailed": "YouTube videosu yüklenemedi. Bağlantını kontrol et.",
+  "game.tapVideo": "Video başlamazsa ona dokun."
 }

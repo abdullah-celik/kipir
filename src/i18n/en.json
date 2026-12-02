@@ -74,5 +74,11 @@
   "results.newBest": "New best!",
   "layout.swap": "Swap coach and camera",
   "lobby.mine": "Mine",
-  "settings.studio": "🎬 Routine Studio: make your own routine"
+  "settings.studio": "🎬 Routine Studio: make your own routine",
+  "lobby.speed": "Speed",
+  "lobby.youtube": "▶ YouTube",
+  "lobby.loadingVideo": "Loading video…",
+  "error.ytBlocked": "This YouTube video can't be played here (embedding is turned off).",
+  "error.ytFailed": "Couldn't load the YouTube video. Check your connection.",
+  "game.tapVideo": "If the video doesn't start, tap it."
 }

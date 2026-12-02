@@ -1,4 +1,3 @@
-import type { SongPlayer } from '../audio/player';
 import type { Pose } from '../pose/landmarks';
 import type { Move, PoseAngles, Routine } from '../routine/types';
 import { coachPoseAt } from '../render/coach';
@@ -39,6 +38,12 @@ function coachReference(routine: Routine, tol: Tolerance): number[] {
   });
 }
 
+/** Anything that tells the song position: generated music or a YouTube video. */
+export interface SongClock {
+  time(): number;
+  stop(): void;
+}
+
 export interface SessionSettings {
   tolerance: Tolerance;
   /** Shifts judging later to compensate for camera/processing lag. */
@@ -56,12 +61,14 @@ export class GameSession {
   /** Latest angles per player (null when not detected). */
   angles: (PoseAngles | null)[] = [];
   finished = false;
+  /** When the session started (performance.now), to ignore the clock's first moments. */
+  readonly startedAt = performance.now();
 
-  private readonly song: SongPlayer;
+  private readonly song: SongClock;
   private readonly secPerBeat: number;
   private readonly endTime: number;
 
-  constructor(routine: Routine, players: number, song: SongPlayer, settings: SessionSettings) {
+  constructor(routine: Routine, players: number, song: SongClock, settings: SessionSettings) {
     this.routine = routine;
     this.song = song;
     this.settings = settings;

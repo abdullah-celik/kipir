@@ -103,6 +103,16 @@ export interface Routine {
   credits: string;
   /** Made in the Routine Studio and saved on this device. */
   custom?: boolean;
+  /** Dance-along: played over a YouTube video instead of generated music. */
+  youtube?: YouTubeLink;
+}
+
+export interface YouTubeLink {
+  videoId: string;
+  /** Song time = video time − offset (aligns the routine's beats with the video). */
+  offset: number;
+  /** Video time to start playing from (skips long intros). */
+  start: number;
 }
 
 export function routineBeats(r: Routine): number {

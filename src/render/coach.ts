@@ -149,14 +149,51 @@ export function drawCoachPanel(
     lineWidth,
   });
 
-  // Upcoming moves strip
+  drawUpcoming(ctx, routine, beat, colors, 0, h * 0.76, w, h * 0.22);
+}
+
+/**
+ * Dance-along mode: the YouTube video is the coach, so only a compact
+ * "next moves" box is drawn (bottom-right), keeping the dancer visible.
+ */
+export function drawUpcomingOverlay(
+  ctx: CanvasRenderingContext2D,
+  routine: Routine,
+  beat: number,
+  colors: CoachColors,
+): void {
+  const { width: w, height: h } = ctx.canvas;
+  ctx.clearRect(0, 0, w, h);
+  const boxW = Math.min(w * 0.42, h * 0.9);
+  const boxH = boxW * 0.45;
+  // Bottom-right: the camera box sits top-right, the scores top-left.
+  const x = w - boxW - w * 0.02;
+  const y = h - boxH - h * 0.14;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  ctx.beginPath();
+  ctx.roundRect(x, y, boxW, boxH, boxH * 0.12);
+  ctx.fill();
+  ctx.restore();
+  drawUpcoming(ctx, routine, beat, colors, x, y + boxH * 0.04, boxW, boxH * 0.92);
+}
+
+/** The next three moves in a row, with an approach ring on the next one. */
+function drawUpcoming(
+  ctx: CanvasRenderingContext2D,
+  routine: Routine,
+  beat: number,
+  colors: CoachColors,
+  x0: number,
+  stripY: number,
+  stripW: number,
+  stripH: number,
+): void {
   const upcoming = routine.moves.filter((m) => m.beat >= beat - 0.25).slice(0, 3);
-  const stripY = h * 0.76;
-  const stripH = h * 0.22;
-  const slotW = w / 3;
+  const slotW = stripW / 3;
   const su = Math.min(stripH / 5.4, slotW / 4.2) * 0.9;
   upcoming.forEach((m, i) => {
-    const cx = slotW * i + slotW / 2;
+    const cx = x0 + slotW * i + slotW / 2;
     const isNext = i === 0;
     ctx.save();
     ctx.globalAlpha = isNext ? 1 : 0.55;
@@ -177,7 +214,7 @@ export function drawCoachPanel(
       ctx.globalAlpha = 1 - t * 0.6;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(cx, stripY + stripH / 2, r, 0, Math.PI * 2);
+      ctx.arc(cx, stripY + stripH / 2, Math.min(r, slotW * 0.5), 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }

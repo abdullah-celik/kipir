@@ -41,6 +41,8 @@ import {
   type RoutineMeta,
 } from './generate';
 import { applyStudioStrings, s, type StudioKey } from './strings';
+import { poseToAngles } from '../scoring/angles';
+import { YT_STATE, YouTubeError, YouTubeVideo, parseYouTubeId, youTubeUrl } from '../youtube/youtube';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
@@ -97,6 +99,17 @@ const els = {
   mineList: $('#mine-list'),
   importInput: $<HTMLInputElement>('#import-input'),
   mineStatus: $('#mine-status'),
+  ytOpen: $<HTMLButtonElement>('#yt-open'),
+  ytPanel: $('#yt-panel'),
+  ytUrl: $<HTMLInputElement>('#yt-url'),
+  ytLoad: $<HTMLButtonElement>('#yt-load'),
+  ytRec: $<HTMLButtonElement>('#yt-rec'),
+  ytStop: $<HTMLButtonElement>('#yt-stop'),
+  ytSpeed: $<HTMLSelectElement>('#yt-speed'),
+  ytStatus: $('#yt-status'),
+  ytBox: $('#yt-box'),
+  ytPlayer: $('#yt-player'),
+  ytSaveNote: $('#yt-save-note'),
 };
 
 const coachCtx = els.coach.getContext('2d')!;
@@ -125,7 +138,33 @@ const st = {
   target: null as VideoPoint | null,
   picking: false,
   pickPoses: [] as Pose[],
+  /** Dance-along mode: the source is a YouTube video instead of a file. */
+  yt: null as YouTubeVideo | null,
+  ytRecording: false,
+  liveTracker: null as PoseTracker | null,
+  lastLiveTime: -1,
 };
+
+// ---------- Media source: a video file or a YouTube video ----------
+
+function mediaTime(): number {
+  return st.yt ? st.yt.time() : els.video.currentTime;
+}
+
+function mediaDuration(): number {
+  const d = st.yt ? st.yt.duration() : els.video.duration;
+  return Number.isFinite(d) ? d : 0;
+}
+
+function mediaSeek(t: number): void {
+  if (st.yt) st.yt.seek(t);
+  else els.video.currentTime = t;
+}
+
+function mediaPause(): void {
+  if (st.yt) st.yt.pause();
+  else els.video.pause();
+}
 
 // ---------- Helpers ----------
 
@@ -140,7 +179,7 @@ function show(el: HTMLElement, visible = true): void {
 }
 
 function grid(): BeatGrid {
-  const duration = Number.isFinite(els.video.duration) ? els.video.duration : 0;
+  const duration = mediaDuration();
   return {
     bpm: Math.min(220, Math.max(50, Number(els.bpm.value) || 110)),
     firstMove: Math.max(0, Number(els.firstMove.value) || 0),
@@ -164,8 +203,10 @@ function meta(): RoutineMeta {
     title: { en: en || 'Untitled', tr: tr || 'Adsız' },
     level: Number(els.level.value) as 1 | 2 | 3,
     theme: els.theme.value as Theme,
-    music: els.music.value as MusicPreset,
-    credits: `Choreography: ${author || 'unknown'} (${license || 'no license'})${url ? ` ${url}` : ''}`,
+    music: st.yt ? 'metronome' : (els.music.value as MusicPreset),
+    credits: st.yt
+      ? `Dance-along to ${youTubeUrl(st.yt.videoId)}${author ? ` (${author})` : ''}; moves recorded by the player`
+      : `Choreography: ${author || 'unknown'} (${license || 'no license'})${url ? ` ${url}` : ''}`,
     source: { license, ...(author ? { author } : {}), ...(url ? { url } : {}) },
   };
 }
@@ -193,6 +234,7 @@ async function loadVideo(
 ): Promise<void> {
   if (st.videoUrl) URL.revokeObjectURL(st.videoUrl);
   st.videoUrl = url;
+  leaveYouTube();
   st.frames = [];
   st.energy = [];
   st.cands = [];
@@ -393,7 +435,7 @@ function recompute(): void {
     n: included,
     s: ((g.every * 60) / g.bpm).toFixed(2),
   });
-  const file = buildRoutineFile(st.cands, g, meta());
+  const file = withYouTube(buildRoutineFile(st.cands, g, meta()), g);
   st.preview = file.moves.length ? routineFromFile(file) : null;
   show(els.coachBox, st.preview !== null);
   renderMoves();
@@ -414,7 +456,7 @@ for (const el of [els.bpm, els.firstMove, els.every]) {
 document.querySelectorAll<HTMLButtonElement>('[data-now]').forEach((btn) =>
   btn.addEventListener('click', () => {
     const input = $<HTMLInputElement>(`#${btn.dataset.now}`);
-    input.value = els.video.currentTime.toFixed(2);
+    input.value = mediaTime().toFixed(2);
     input.dispatchEvent(new Event('change'));
   }),
 );
@@ -459,8 +501,8 @@ function renderMoves(): void {
       });
       canvas.title = fmt(cand.t);
       canvas.addEventListener('click', () => {
-        els.video.pause();
-        els.video.currentTime = cand.t;
+        mediaPause();
+        mediaSeek(cand.t);
       });
 
       const label = document.createElement('label');
@@ -493,7 +535,8 @@ function currentFile(): RoutineFile | null {
     els.license.focus();
     return null;
   }
-  const file = buildRoutineFile(st.cands, grid(), meta());
+  const g = grid();
+  const file = withYouTube(buildRoutineFile(st.cands, g, meta()), g);
   if (file.moves.length < 4) {
     els.saveStatus.textContent = s('save.needMoves');
     return null;
@@ -680,6 +723,158 @@ els.recStart.addEventListener('click', async () => {
   els.recStop.onclick = () => void stopRecording();
 });
 
+// ---------- YouTube dance-along ----------
+
+/** Dance-along routines play over the video: map its time onto the beat grid. */
+function withYouTube(file: RoutineFile, g: BeatGrid): RoutineFile {
+  if (!st.yt) return file;
+  return {
+    ...file,
+    youtube: {
+      videoId: st.yt.videoId,
+      offset: Math.round((g.firstMove - (FIRST_MOVE_BEAT * 60) / g.bpm) * 1000) / 1000,
+      start: Math.max(0, Math.floor(g.firstMove - 6)),
+    },
+  };
+}
+
+function leaveYouTube(): void {
+  if (st.ytRecording) void finishDanceAlong();
+  st.yt?.destroy();
+  st.yt = null;
+  show(els.ytBox, false);
+  show(els.ytSaveNote, false);
+  els.ytRec.disabled = true;
+}
+
+els.ytOpen.addEventListener('click', () => {
+  show(els.ytPanel);
+  els.ytUrl.focus();
+});
+
+els.ytLoad.addEventListener('click', async () => {
+  const id = parseYouTubeId(els.ytUrl.value);
+  if (!id) {
+    els.ytStatus.textContent = s('yt.badUrl');
+    return;
+  }
+  els.ytStatus.textContent = s('yt.loading');
+  els.ytRec.disabled = true;
+  stopLive();
+  leaveYouTube();
+  if (st.videoUrl) URL.revokeObjectURL(st.videoUrl);
+  st.videoUrl = null;
+  els.video.removeAttribute('src');
+  show(els.video, false);
+  show(els.videoEmpty, false);
+  show(els.ytBox);
+  try {
+    st.yt = await YouTubeVideo.create(els.ytPlayer, id);
+  } catch (err) {
+    show(els.ytBox, false);
+    show(els.videoEmpty);
+    els.ytStatus.textContent = s(err instanceof YouTubeError && err.embedBlocked ? 'yt.blocked' : 'yt.failed');
+    return;
+  }
+  st.yt.onError((err) => {
+    els.ytStatus.textContent = s(err.embedBlocked ? 'yt.blocked' : 'yt.failed');
+  });
+  st.yt.onStateChange((state) => {
+    if (state === YT_STATE.ENDED && st.ytRecording) void finishDanceAlong();
+  });
+  // Reset the routine being built.
+  st.frames = [];
+  st.energy = [];
+  st.cands = [];
+  st.overrides.clear();
+  st.preview = null;
+  st.routineId = null;
+  st.idSuffix = Date.now().toString(36).slice(-5);
+  setTarget(null);
+  show(els.coachBox, false);
+  [els.pExtract, els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p, false));
+  show(els.timeline);
+
+  els.sourceUrl.value = youTubeUrl(id);
+  els.author.value = st.yt.author;
+  els.license.value = 'Own recording';
+  if (!els.titleEn.value) els.titleEn.value = st.yt.title.slice(0, 60);
+  show(els.ytSaveNote);
+  els.ytRec.disabled = false;
+  els.ytStatus.textContent = s('yt.ready', { title: st.yt.title || id });
+});
+
+els.ytSpeed.addEventListener('change', () => st.yt?.setRate(Number(els.ytSpeed.value)));
+
+els.ytRec.addEventListener('click', async () => {
+  if (!st.yt) return;
+  els.ytRec.disabled = true;
+  els.ytStatus.textContent = s('yt.camera');
+  try {
+    st.liveStream ??= await startCamera(els.live);
+    if (!st.liveTracker) {
+      try {
+        st.liveTracker = await PoseTracker.create('full', 1);
+      } catch {
+        st.liveTracker = await PoseTracker.create('lite', 1);
+      }
+    }
+  } catch (err) {
+    els.ytStatus.textContent = String(err);
+    els.ytRec.disabled = false;
+    return;
+  }
+  els.live.classList.add('corner');
+  show(els.live);
+  st.frames = [];
+  st.lastLiveTime = -1;
+  st.ytRecording = true;
+  els.ytStop.disabled = false;
+  st.yt.setRate(Number(els.ytSpeed.value));
+  st.yt.play();
+});
+
+els.ytStop.addEventListener('click', () => void finishDanceAlong());
+
+/** Called every frame while recording: store the player's pose at the video's time. */
+function recordDanceAlongFrame(): void {
+  if (!st.ytRecording || !st.yt || !st.liveTracker || !st.yt.playing) return;
+  if (!els.live.videoWidth || els.live.currentTime === st.lastLiveTime) return;
+  st.lastLiveTime = els.live.currentTime;
+  const pose = st.liveTracker.detect(els.live, performance.now())[0];
+  if (!pose) return;
+  const selfie = poseToAngles(pose, els.live.videoWidth, els.live.videoHeight);
+  // The player copies the video like a mirror, so their selfie view matches
+  // the video. Stored in "video" convention (candidates() mirrors it back).
+  st.frames.push({ t: st.yt.time(), angles: mirrorPose(selfie) });
+  if (st.frames.length % 10 === 0) els.ytStatus.textContent = s('yt.recording', { n: st.frames.length });
+}
+
+async function finishDanceAlong(): Promise<void> {
+  if (!st.ytRecording) return;
+  st.ytRecording = false;
+  st.yt?.pause();
+  els.ytStop.disabled = true;
+  els.ytRec.disabled = false;
+  els.live.classList.remove('corner');
+  stopLive();
+  st.frames.sort((a, b) => a.t - b.t);
+  if (st.frames.length < 20) {
+    els.ytStatus.textContent = s('yt.tooFew');
+    return;
+  }
+  st.energy = motionEnergy(st.frames);
+  const first = st.frames[0].t;
+  const last = st.frames[st.frames.length - 1].t;
+  els.trimStart.value = first.toFixed(1);
+  els.trimEnd.value = last.toFixed(1);
+  if (!Number(els.firstMove.value) || Number(els.firstMove.value) < first) els.firstMove.value = first.toFixed(2);
+  st.overrides.clear();
+  [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p));
+  els.ytStatus.textContent = s('yt.done', { n: st.frames.length });
+  recompute();
+}
+
 // ---------- Live drawing: timeline + coach preview ----------
 
 function drawTimeline(): void {
@@ -693,9 +888,9 @@ function drawTimeline(): void {
     cv.height = h;
   }
   const ctx = timelineCtx;
-  const d = els.video.duration;
+  const d = mediaDuration();
   ctx.clearRect(0, 0, w, h);
-  if (!Number.isFinite(d) || d <= 0) return;
+  if (d <= 0) return;
   const x = (t: number) => (t / d) * w;
   const c = readThemeColors();
 
@@ -727,14 +922,14 @@ function drawTimeline(): void {
 
   // Playhead
   ctx.fillStyle = '#fff';
-  ctx.fillRect(x(els.video.currentTime) - dpr, 0, 2 * dpr, h);
+  ctx.fillRect(x(mediaTime()) - dpr, 0, 2 * dpr, h);
 }
 
 els.timeline.addEventListener('click', (e) => {
-  const d = els.video.duration;
-  if (!Number.isFinite(d)) return;
+  const d = mediaDuration();
+  if (!d) return;
   const rect = els.timeline.getBoundingClientRect();
-  els.video.currentTime = ((e.clientX - rect.left) / rect.width) * d;
+  mediaSeek(((e.clientX - rect.left) / rect.width) * d);
 });
 
 function nearestFrame(t: number): Frame | null {
@@ -759,9 +954,9 @@ function drawCoach(): void {
     return;
   }
   const g = grid();
-  const beat = FIRST_MOVE_BEAT + ((els.video.currentTime - g.firstMove) * g.bpm) / 60;
+  const beat = FIRST_MOVE_BEAT + ((mediaTime() - g.firstMove) * g.bpm) / 60;
   // Ghost: the raw tracked pose at this moment (before choosing moves).
-  const f = nearestFrame(els.video.currentTime);
+  const f = nearestFrame(mediaTime());
   const ghost = f ? [{ angles: g.swapSides ? f.angles : mirrorPose(f.angles), color: c.player1 }] : [];
   drawCoachPanel(
     coachCtx,
@@ -785,6 +980,7 @@ function loop(): void {
   if (!els.timeline.hidden) drawTimeline();
   drawCoach();
   updateRecOverlay();
+  recordDanceAlongFrame();
 }
 
 // ---------- Boot ----------

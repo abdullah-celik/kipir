@@ -4,6 +4,13 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
+## New: YouTube dance-along (v0.5)
+
+- In the Studio, tap **▶ YouTube dance-along**, paste a link, and dance along while your camera records **your** poses (optionally at 0.75× or 0.5× speed)
+- Set the beat grid and save: the routine plays over that YouTube video in the game (official embedded player, `youtube-nocookie.com`), with the video as the clock
+- In the game, the video is the main view with a "next moves" box; your camera stays in the corner; practice speed 1× / 0.75× / 0.5×
+- Nothing is downloaded from YouTube; only your own poses are saved. Dance-along routines follow someone else's choreography, so they're meant for personal practice
+
 ## Status: M4 (Routine Studio)
 
 - **Routine Studio** (`studio.html`, linked from ⚙ Settings): turn a dance video into a routine
@@ -72,6 +79,7 @@ src/
   scoring/  angle matching + judge
   game/     game session, high scores, playtest report
   studio/   Routine Studio: extraction, beat grid, move generation
+  youtube/  YouTube IFrame player wrapper + game clock
 studio.html  Routine Studio page
   ui/       theme + preferences
 scripts/copy-wasm.mjs   copies MediaPipe WASM into public/ (runs before dev/build)

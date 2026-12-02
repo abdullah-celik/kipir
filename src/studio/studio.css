@@ -260,3 +260,36 @@ progress {
   height: 100%;
   cursor: crosshair;
 }
+
+.yt-box {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.yt-box iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Camera preview in the corner while dancing along. */
+#live.corner {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 28%;
+  max-height: none;
+  border: 2px solid var(--accent-2);
+  border-radius: 10px;
+  z-index: 2;
+}
+
+.panel input.grow {
+  flex: 1;
+  min-width: 200px;
+}
+
+.help.warn {
+  color: #ffd23d;
+}

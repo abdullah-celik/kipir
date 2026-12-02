@@ -888,3 +888,45 @@ button:disabled {
   color: inherit;
   text-decoration: none;
 }
+
+/* ---------- Dance-along (YouTube) ---------- */
+.yt-wrap {
+  overflow: hidden;
+  background: #000;
+}
+
+.yt-wrap > div,
+.yt-wrap iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* In dance-along mode the coach canvas is a transparent overlay on the video. */
+#stage.yt #coach {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+#stage.yt .yt-wrap.pip,
+#stage.yt #coach.pip {
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
+
+#stage.yt #coach.pip {
+  z-index: 3;
+}
+
+.lobby .select select {
+  color: var(--text);
+}
+
+.mine-badge.yt {
+  background: #ff3b3b;
+  color: #fff;
+}
