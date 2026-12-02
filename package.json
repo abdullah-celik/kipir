@@ -1,7 +1,7 @@
 {
   "name": "kipir",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "copy-wasm": "node scripts/copy-wasm.mjs",

@@ -70,6 +70,18 @@
                 <button type="button" id="yt-load" class="pill" data-s="yt.load">Load</button>
               </div>
               <div class="row">
+                <button type="button" id="server-auto" class="cta small" data-s="server.auto">🤖 Let my home server watch it</button>
+              </div>
+              <details id="server-box" class="server-box">
+                <summary data-s="server.label">Home server (optional)</summary>
+                <p class="help" data-s="server.help"></p>
+                <div class="row">
+                  <input id="server-url" type="url" inputmode="url" placeholder="https://your-server.tailnet.ts.net" class="grow" />
+                  <button type="button" id="server-check" class="pill small" data-s="server.check">Check</button>
+                </div>
+                <p id="server-status" class="help" aria-live="polite"></p>
+              </details>
+              <div class="row">
                 <button type="button" id="yt-rec" class="cta small" disabled data-s="yt.rec">● Dance along &amp; record</button>
                 <button type="button" id="yt-stop" class="pill" disabled data-s="rec.stop">■ Stop</button>
                 <label><span data-s="yt.speed">Speed</span>
@@ -93,6 +105,7 @@
                   <option value="CC BY 4.0">CC BY 4.0</option>
                   <option value="CC BY-SA 4.0">CC BY-SA 4.0</option>
                   <option value="Permission from the dancer" data-s="rights.permission">Permission from the dancer</option>
+                  <option value="Personal use (YouTube)" data-s="rights.personal">Personal use only (YouTube)</option>
                 </select>
               </label>
               <label class="stack"><span data-s="rights.author">Dancer / author</span><input id="author" maxlength="120" /></label>

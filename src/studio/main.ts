@@ -21,6 +21,7 @@ import {
 } from '../routine/file';
 import type { Routine } from '../routine/types';
 import { applyTheme, readThemeColors, type Theme } from '../ui/theme';
+import { loadPref, savePref } from '../ui/prefs';
 import {
   MAX_DANCERS,
   bodyCenter,
@@ -110,6 +111,11 @@ const els = {
   ytBox: $('#yt-box'),
   ytPlayer: $('#yt-player'),
   ytSaveNote: $('#yt-save-note'),
+  serverAuto: $<HTMLButtonElement>('#server-auto'),
+  serverBox: $<HTMLDetailsElement>('#server-box'),
+  serverUrl: $<HTMLInputElement>('#server-url'),
+  serverCheck: $<HTMLButtonElement>('#server-check'),
+  serverStatus: $('#server-status'),
 };
 
 const coachCtx = els.coach.getContext('2d')!;
@@ -143,6 +149,8 @@ const st = {
   ytRecording: false,
   liveTracker: null as PoseTracker | null,
   lastLiveTime: -1,
+  /** YouTube video the routine should play over (dance-along or home-server fetch). */
+  ytLinkId: null as string | null,
 };
 
 // ---------- Media source: a video file or a YouTube video ----------
@@ -203,10 +211,12 @@ function meta(): RoutineMeta {
     title: { en: en || 'Untitled', tr: tr || 'Adsız' },
     level: Number(els.level.value) as 1 | 2 | 3,
     theme: els.theme.value as Theme,
-    music: st.yt ? 'metronome' : (els.music.value as MusicPreset),
+    music: st.yt || st.ytLinkId ? 'metronome' : (els.music.value as MusicPreset),
     credits: st.yt
       ? `Dance-along to ${youTubeUrl(st.yt.videoId)}${author ? ` (${author})` : ''}; moves recorded by the player`
-      : `Choreography: ${author || 'unknown'} (${license || 'no license'})${url ? ` ${url}` : ''}`,
+      : st.ytLinkId
+        ? `Moves extracted from ${youTubeUrl(st.ytLinkId)}${author ? ` (${author})` : ''}; personal use`
+        : `Choreography: ${author || 'unknown'} (${license || 'no license'})${url ? ` ${url}` : ''}`,
     source: { license, ...(author ? { author } : {}), ...(url ? { url } : {}) },
   };
 }
@@ -230,11 +240,14 @@ function populateMusicSelects(): void {
 
 async function loadVideo(
   url: string,
-  prefill?: { bpm: number; firstMove: number; music: MusicPreset; license: string },
+  prefill?: { bpm?: number; firstMove?: number; music?: MusicPreset; license?: string; youtubeId?: string },
 ): Promise<void> {
-  if (st.videoUrl) URL.revokeObjectURL(st.videoUrl);
+  if (st.videoUrl?.startsWith('blob:')) URL.revokeObjectURL(st.videoUrl);
   st.videoUrl = url;
   leaveYouTube();
+  st.ytLinkId = prefill?.youtubeId ?? null;
+  // Remote videos (home server) must be CORS-enabled for pose detection.
+  els.video.crossOrigin = 'anonymous';
   st.frames = [];
   st.energy = [];
   st.cands = [];
@@ -252,14 +265,13 @@ async function loadVideo(
   await ensureDuration(els.video);
 
   const d = els.video.duration;
-  els.trimStart.value = prefill ? Math.max(0, prefill.firstMove - 1).toFixed(1) : '0';
+  els.trimStart.value = prefill?.firstMove !== undefined ? Math.max(0, prefill.firstMove - 1).toFixed(1) : '0';
   els.trimEnd.value = d.toFixed(1);
-  if (prefill) {
-    els.bpm.value = String(prefill.bpm);
-    els.firstMove.value = prefill.firstMove.toFixed(2);
-    els.music.value = prefill.music;
-    els.license.value = prefill.license;
-  }
+  if (prefill?.bpm) els.bpm.value = String(prefill.bpm);
+  if (prefill?.firstMove !== undefined) els.firstMove.value = prefill.firstMove.toFixed(2);
+  if (prefill?.music) els.music.value = prefill.music;
+  if (prefill?.license) els.license.value = prefill.license;
+  show(els.ytSaveNote, !!st.ytLinkId);
   show(els.pExtract);
   show(els.timeline);
   [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p, false));
@@ -563,6 +575,10 @@ els.saveBtn.addEventListener('click', () => {
 });
 
 els.downloadBtn.addEventListener('click', () => {
+  if (els.license.value === 'Personal use (YouTube)') {
+    els.saveStatus.textContent = s('save.noExport');
+    return;
+  }
   const file = currentFile();
   if (!file) return;
   download(file);
@@ -727,11 +743,12 @@ els.recStart.addEventListener('click', async () => {
 
 /** Dance-along routines play over the video: map its time onto the beat grid. */
 function withYouTube(file: RoutineFile, g: BeatGrid): RoutineFile {
-  if (!st.yt) return file;
+  const videoId = st.yt?.videoId ?? st.ytLinkId;
+  if (!videoId) return file;
   return {
     ...file,
     youtube: {
-      videoId: st.yt.videoId,
+      videoId,
       offset: Math.round((g.firstMove - (FIRST_MOVE_BEAT * 60) / g.bpm) * 1000) / 1000,
       start: Math.max(0, Math.floor(g.firstMove - 6)),
     },
@@ -874,6 +891,78 @@ async function finishDanceAlong(): Promise<void> {
   els.ytStatus.textContent = s('yt.done', { n: st.frames.length });
   recompute();
 }
+
+// ---------- Home server (e.g. a Jetson on Tailscale) ----------
+
+const SERVER_KEY = 'homeServer';
+
+function serverBase(): string | null {
+  const v = els.serverUrl.value.trim().replace(/\/+$/, '');
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' || u.hostname === 'localhost' ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+els.serverUrl.value = loadPref(SERVER_KEY) ?? '';
+if (!els.serverUrl.value) els.serverBox.open = false;
+els.serverUrl.addEventListener('change', () => savePref(SERVER_KEY, els.serverUrl.value.trim()));
+
+els.serverCheck.addEventListener('click', async () => {
+  const base = serverBase();
+  if (!base) {
+    els.serverStatus.textContent = s('server.needUrl');
+    return;
+  }
+  savePref(SERVER_KEY, base);
+  try {
+    const r = await fetch(`${base}/health`, { cache: 'no-store' });
+    const j = (await r.json()) as { ok?: boolean; ytdlp?: string };
+    els.serverStatus.textContent = j.ok ? s('server.ok', { v: j.ytdlp ?? '?' }) : s('server.fail');
+  } catch {
+    els.serverStatus.textContent = s('server.fail');
+  }
+});
+
+els.serverAuto.addEventListener('click', async () => {
+  const id = parseYouTubeId(els.ytUrl.value);
+  if (!id) {
+    els.ytStatus.textContent = s('yt.badUrl');
+    return;
+  }
+  const base = serverBase();
+  if (!base) {
+    els.serverBox.open = true;
+    els.ytStatus.textContent = s('server.needUrl');
+    els.serverUrl.focus();
+    return;
+  }
+  els.serverAuto.disabled = true;
+  els.ytStatus.textContent = s('server.fetching');
+  try {
+    const r = await fetch(`${base}/fetch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: youTubeUrl(id) }),
+    });
+    const j = (await r.json()) as { error?: string; id?: string; title?: string; uploader?: string; video?: string };
+    if (!r.ok || !j.video) throw new Error(j.error ?? `HTTP ${r.status}`);
+    stopLive();
+    await loadVideo(`${base}${j.video}`, { youtubeId: id, license: 'Personal use (YouTube)' });
+    els.sourceUrl.value = youTubeUrl(id);
+    els.author.value = j.uploader ?? '';
+    if (!els.titleEn.value) els.titleEn.value = (j.title ?? '').slice(0, 60);
+    els.ytStatus.textContent = s('server.fetched', { title: j.title ?? id });
+  } catch (err) {
+    const msg = err instanceof TypeError ? s('server.fail') : String((err as Error).message ?? err);
+    els.ytStatus.textContent = s('server.error', { msg });
+  } finally {
+    els.serverAuto.disabled = false;
+  }
+});
 
 // ---------- Live drawing: timeline + coach preview ----------
 

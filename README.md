@@ -4,6 +4,12 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
+## New: home server auto-extraction (v0.6)
+
+- Studio → **▶ YouTube dance-along** → **🤖 Let my home server watch it**: your own server (e.g. a Jetson on Tailscale) downloads the video, and the Studio extracts the dancer's moves automatically, with no dancing needed
+- Works on phones; the server is private to your Tailscale devices. See [server/jetson-fetch/](server/jetson-fetch/README.md)
+- Routines made this way are "personal use": saved on the device, not exportable
+
 ## New: YouTube dance-along (v0.5)
 
 - In the Studio, tap **▶ YouTube dance-along**, paste a link, and dance along while your camera records **your** poses (optionally at 0.75× or 0.5× speed)
