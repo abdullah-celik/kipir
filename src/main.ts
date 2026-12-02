@@ -9,9 +9,11 @@ import { DIFFICULTIES, TOLERANCE, parseDifficulty, type Difficulty } from './sco
 import { applyTranslations, getLang, onLangChange, setLang, t, type MessageKey } from './i18n';
 import { isFullBodyVisible, type Pose } from './pose/landmarks';
 import { PoseTracker, type ModelVariant } from './pose/tracker';
-import { neonWarmup } from './routine/routines/neonWarmup';
-import type { Routine } from './routine/types';
-import { drawCoachPanel } from './render/coach';
+import { ROUTINES, findRoutine } from './routine/routines';
+import type { PoseAngles, Routine } from './routine/types';
+import { drawCoachPanel, type Ghost } from './render/coach';
+import { getBest, recordScore } from './game/highscores';
+import { poseToAngles } from './scoring/angles';
 import { drawPopups } from './render/popups';
 import { drawMirroredVideo, drawPlayerLabel, drawSkeleton } from './render/skeleton';
 import type { Rating } from './scoring/judge';
@@ -41,8 +43,8 @@ const els = {
   lobby: $('#lobby'),
   playBtn: $<HTMLButtonElement>('#play-btn'),
   lobbyError: $('#lobby-error'),
-  routineTitle: $('#routine-title'),
-  routineMeta: $('#routine-meta'),
+  routineList: $('#routine-list'),
+  swapBtn: $<HTMLButtonElement>('#swap-btn'),
   gameHud: $('#game-hud'),
   progressBar: $('#progress-bar'),
   scoreP2: $('.score.p2'),
@@ -82,9 +84,12 @@ const state = {
   colors: null as ThemeColors | null,
   stream: null as MediaStream | null,
   tracker: null as PoseTracker | null,
-  routine: neonWarmup as Routine,
-  songBuffer: null as AudioBuffer | null,
-  songPromise: null as Promise<AudioBuffer> | null,
+  routine: findRoutine(loadPref('routine')) as Routine,
+  songs: new Map<string, AudioBuffer>(),
+  songJobs: new Map<string, Promise<AudioBuffer>>(),
+  layout: (loadPref('layout') === 'camera' ? 'camera' : 'coach') as 'coach' | 'camera',
+  playerAngles: [] as PoseAngles[],
+  newBest: [] as boolean[],
   song: new SongPlayer(),
   session: null as GameSession | null,
   poses: [] as Pose[],
@@ -127,7 +132,7 @@ function setPhase(phase: Phase): void {
   els.lobby.hidden = phase !== 'lobby';
   els.status.hidden = phase !== 'lobby';
   els.gameHud.hidden = phase !== 'playing';
-  els.coach.hidden = phase === 'start' || phase === 'results';
+  els.coach.hidden = phase === 'start';
   els.results.hidden = phase !== 'results';
   els.countdown.hidden = phase !== 'playing';
   els.scoreP2.hidden = state.players < 2;
@@ -145,9 +150,10 @@ function renderControls(): void {
   els.modelSelect.value = state.model;
   els.langToggle.textContent = getLang() === 'en' ? 'TR' : 'EN';
   els.langToggle.title = t('controls.language');
-  els.routineTitle.textContent = state.routine.title[getLang()];
-  els.routineMeta.textContent = `${state.routine.bpm} BPM · ${state.routine.moves.length} ${t('lobby.moves')}`;
-  els.playBtn.textContent = state.songBuffer ? t('lobby.play') : t('lobby.preparing');
+  const ready = state.songs.has(state.routine.id);
+  els.playBtn.textContent = ready ? t('lobby.play') : t('lobby.preparing');
+  els.playBtn.disabled = !ready;
+  renderRoutineList();
   els.difficultyButtons.forEach((b) =>
     b.setAttribute('aria-pressed', String(b.dataset.difficulty === state.difficulty)),
   );
@@ -162,6 +168,56 @@ function setOffset(ms: number): void {
   state.offsetMs = clampOffset(ms);
   savePref('offsetMs', String(state.offsetMs));
   renderControls();
+}
+
+function renderRoutineList(): void {
+  const lang = getLang();
+  els.routineList.replaceChildren(
+    ...ROUTINES.map((r) => {
+      const best = getBest(r.id, state.difficulty);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `routine-card theme-${r.theme}`;
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(r.id === state.routine.id));
+      btn.disabled = state.phase === 'playing';
+      const level = '●'.repeat(r.level) + '○'.repeat(3 - r.level);
+      btn.innerHTML = `
+        <strong></strong>
+        <span class="meta"><span class="level" title="${t('lobby.level')}">${level}</span> · ${r.bpm} BPM</span>
+        <span class="best"></span>`;
+      btn.querySelector('strong')!.textContent = r.title[lang];
+      btn.querySelector('.best')!.textContent = best
+        ? `${t('lobby.best')}: ${best.score.toLocaleString(lang)} ${'★'.repeat(best.stars)}`
+        : t('lobby.noBest');
+      btn.addEventListener('click', () => selectRoutine(r));
+      return btn;
+    }),
+  );
+}
+
+function selectRoutine(r: Routine): void {
+  if (state.phase === 'playing') return;
+  state.routine = r;
+  savePref('routine', r.id);
+  applyActiveTheme(r.theme);
+  state.theme = r.theme;
+  prepareSong(r);
+  renderControls();
+}
+
+function applyLayout(): void {
+  const coachMain = state.layout === 'coach';
+  els.coach.classList.toggle('main', coachMain);
+  els.coach.classList.toggle('pip', !coachMain);
+  els.canvas.classList.toggle('main', !coachMain);
+  els.canvas.classList.toggle('pip', coachMain);
+}
+
+function swapLayout(): void {
+  state.layout = state.layout === 'coach' ? 'camera' : 'coach';
+  savePref('layout', state.layout);
+  applyLayout();
 }
 
 function setStatus(key: MessageKey | ''): void {
@@ -227,6 +283,12 @@ els.modelSelect.addEventListener('change', async () => {
 els.langToggle.addEventListener('click', () => setLang(getLang() === 'en' ? 'tr' : 'en'));
 
 els.settingsBtn.addEventListener('click', () => els.settings.showModal());
+els.swapBtn.addEventListener('click', swapLayout);
+for (const view of [els.canvas, els.coach]) {
+  view.addEventListener('click', () => {
+    if (view.classList.contains('pip')) swapLayout();
+  });
+}
 els.settings.addEventListener('click', (e) => {
   if (e.target === els.settings) els.settings.close(); // click on backdrop
 });
@@ -309,7 +371,7 @@ async function startCameraFlow(): Promise<void> {
   els.startError.hidden = true;
   els.startBtn.disabled = true;
   els.startBtn.textContent = t('start.loading');
-  prepareSong();
+  prepareSong(state.routine);
   try {
     state.stream = await startCamera(els.video);
     state.tracker ??= await PoseTracker.create(state.model, state.players);
@@ -343,23 +405,24 @@ function stopCameraFlow(): void {
   state.stream = null;
   els.video.srcObject = null;
   state.poses = [];
+  state.playerAngles = [];
   setStatus('');
   setPhase('start');
 }
 
 // ---------- Music ----------
 
-function prepareSong(): void {
-  if (state.songPromise) return;
-  state.songPromise = renderSong(state.routine);
-  state.songPromise
+function prepareSong(routine: Routine): void {
+  if (state.songJobs.has(routine.id)) return;
+  const job = renderSong(routine);
+  state.songJobs.set(routine.id, job);
+  job
     .then((buffer) => {
-      state.songBuffer = buffer;
-      els.playBtn.disabled = false;
+      state.songs.set(routine.id, buffer);
       renderControls();
     })
     .catch((err) => {
-      state.songPromise = null;
+      state.songJobs.delete(routine.id);
       showError(els.lobbyError, 'error.audio', err);
     });
 }
@@ -371,13 +434,15 @@ els.againBtn.addEventListener('click', startGame);
 els.backBtn.addEventListener('click', backToLobby);
 
 async function startGame(): Promise<void> {
-  if (!state.songBuffer) return;
+  const buffer = state.songs.get(state.routine.id);
+  if (!buffer) return;
   els.lobbyError.hidden = true;
   state.session?.stop();
   applyActiveTheme(state.routine.theme);
   els.themeSelect.value = state.routine.theme;
+  state.theme = state.routine.theme;
   try {
-    await state.song.play(state.songBuffer);
+    await state.song.play(buffer);
   } catch (err) {
     showError(els.lobbyError, 'error.audio', err);
     return;
@@ -395,9 +460,16 @@ function backToLobby(): void {
   state.session = null;
   state.statusKey = '';
   setPhase('lobby');
+  renderControls(); // refresh best scores on the routine cards
 }
 
 function finishGame(): void {
+  const session = state.session;
+  if (session) {
+    state.newBest = session.judges.map((j) =>
+      recordScore(session.routine.id, state.difficulty, j.score, j.stars),
+    );
+  }
   renderResults();
   setPhase('results');
 }
@@ -419,6 +491,7 @@ function renderResults(): void {
           ${session.judges.length > 1 ? `<h3>${t('results.player')} ${i + 1}</h3>` : ''}
           <div class="stars" aria-label="${j.stars}/5">${stars(j.stars)}</div>
           <div class="big-score">${j.score.toLocaleString(getLang())}</div>
+          ${state.newBest[i] ? `<div class="new-best">${t('results.newBest')}</div>` : ''}
           <ul class="counts">${counts}</ul>
           <p class="muted">${t('results.accuracy')}: ${Math.round(j.accuracy * 100)}% · ${t('results.maxCombo')}: ${j.maxCombo}</p>
         </section>`;
@@ -472,6 +545,7 @@ function frame(now: number): void {
       canvas.height = video.videoHeight;
     }
     state.poses = state.tracker.detect(video, now).slice(0, state.players);
+    state.playerAngles = state.poses.map((p) => poseToAngles(p, canvas.width, canvas.height));
     updateFps(now);
   }
 
@@ -513,13 +587,19 @@ function frame(now: number): void {
       : `${state.difficulty} · ${signedMs(state.offsetMs)} · v${__APP_VERSION__}`;
   }
 
-  if (session) {
-    drawPopups(ctx, session.popups, state.poses, state.players, now, (r) => t(`rating.${r}` as MessageKey), ratingColor);
-    updateGameHud(session);
-  }
-
   // In the lobby the coach stands still and previews the first moves.
   if (!els.coach.hidden) drawCoach(session ? session.beat : -1);
+
+  if (session) {
+    // Rating pop-ups go on whichever view is big.
+    const label = (r: Rating) => t(`rating.${r}` as MessageKey);
+    if (state.layout === 'camera') {
+      drawPopups(ctx, session.popups, state.poses, state.players, now, label, ratingColor);
+    } else {
+      drawPopups(coachCtx, session.popups, [], state.players, now, label, ratingColor);
+    }
+    updateGameHud(session);
+  }
 
   if (state.phase === 'lobby') updateLobbyStatus();
 }
@@ -534,12 +614,17 @@ function drawCoach(beat: number): void {
     els.coach.height = h;
   }
   const c = colors();
-  drawCoachPanel(coachCtx, state.routine, beat, {
-    coach: c.accent,
-    coachGlow: c.accent,
-    muted: c.muted,
-    accent: c.accent2,
-  });
+  const ghosts: Ghost[] = state.playerAngles.map((angles, i) => ({
+    angles,
+    color: i === 0 ? c.player1 : c.player2,
+  }));
+  drawCoachPanel(
+    coachCtx,
+    state.routine,
+    beat,
+    { coach: c.accent, coachGlow: c.accent, muted: c.muted, accent: c.accent2 },
+    ghosts,
+  );
 }
 
 function updateGameHud(session: GameSession): void {
@@ -595,7 +680,9 @@ function updateLobbyStatus(): void {
 if (import.meta.env.DEV) Object.assign(window, { __kipir: state });
 
 els.appVersion.textContent = __APP_VERSION__;
+state.theme = state.routine.theme;
 applyTheme(state.theme);
+applyLayout();
 applyTranslations();
 renderControls();
 setPhase('start');

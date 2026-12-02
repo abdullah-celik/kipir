@@ -27,8 +27,10 @@ export function drawPopups(
       x = (1 - nose.x) * width;
       y = nose.y * height - 110 * scale;
     } else {
-      x = ((p.player + 0.5) / players) * width;
-      y = height * 0.25;
+      // No head to anchor to (e.g. drawn on the coach view): put ratings
+      // beside the coach, on each player's side.
+      x = (players === 1 ? 0.2 : p.player === 0 ? 0.18 : 0.82) * width;
+      y = height * 0.42;
     }
     y -= age * 50 * scale;
 

@@ -58,6 +58,19 @@ const LUNGE_LEFT: PoseAngles = {
   rShin: 70,
 };
 
+// ----- Halay-inspired poses -----
+// Halay is danced in a line with little fingers linked: arms either held up
+// in a "W" (elbows out, hands at shoulder height) or lowered and swinging.
+
+const W_ARMS: PoseAngles = { lUpperArm: 155, lForearm: -105, rUpperArm: 25, rForearm: -75 };
+// Arms low and wide (linked to the neighbours), clearly different from hanging arms.
+const LOW_ARMS: PoseAngles = { lUpperArm: 150, lForearm: 150, rUpperArm: 30, rForearm: 30 };
+const LEGS_TOGETHER: PoseAngles = { lThigh: 95, lShin: 92, rThigh: 85, rShin: 88 };
+const STEP_RIGHT: PoseAngles = { lThigh: 95, lShin: 92, rThigh: 50, rShin: 60 };
+const DIP: PoseAngles = { lThigh: 125, lShin: 70, rThigh: 55, rShin: 110 };
+// Mendil: the leader waves a handkerchief with the free (right) hand.
+const MENDIL: PoseAngles = { ...W_ARMS, rUpperArm: -60, rForearm: -80 };
+
 /** Library of hand-made key poses. */
 export const POSES = {
   T: T_ARMS,
@@ -71,6 +84,16 @@ export const POSES = {
   handsOnHips: { lUpperArm: 130, lForearm: 40, rUpperArm: 50, rForearm: 140 },
   lungeLeft: LUNGE_LEFT,
   lungeRight: mirrorPose(LUNGE_LEFT),
+
+  halayHold: W_ARMS,
+  halayHoldStep: { ...W_ARMS, ...STEP_RIGHT },
+  halayHoldTogether: { ...W_ARMS, ...LEGS_TOGETHER },
+  halayHoldDip: { ...W_ARMS, ...DIP },
+  halayLowStep: { ...LOW_ARMS, ...STEP_RIGHT },
+  halayLowTogether: { ...LOW_ARMS, ...LEGS_TOGETHER },
+  halayLowDip: { ...LOW_ARMS, ...DIP },
+  mendil: MENDIL,
+  mendilLeft: mirrorPose(MENDIL),
 } satisfies Record<string, PoseAngles>;
 
 export type PoseName = keyof typeof POSES;

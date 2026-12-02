@@ -67,5 +67,10 @@
   "results.timingApplied": "Offset set to {ms} ms. Play again to try it.",
   "results.report": "Copy playtest report",
   "results.copied": "Report copied. Paste it in a message to the developer.",
-  "results.copyFailed": "Couldn't copy automatically. Select the text below and copy it."
+  "results.copyFailed": "Couldn't copy automatically. Select the text below and copy it.",
+  "lobby.level": "Difficulty level",
+  "lobby.best": "Best",
+  "lobby.noBest": "No score yet",
+  "results.newBest": "New best!",
+  "layout.swap": "Swap coach and camera"
 }

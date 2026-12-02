@@ -67,5 +67,10 @@
   "results.timingApplied": "Kayma {ms} ms yapıldı. Denemek için tekrar oyna.",
   "results.report": "Test raporunu kopyala",
   "results.copied": "Rapor kopyalandı. Geliştiriciye mesaj olarak yapıştır.",
-  "results.copyFailed": "Otomatik kopyalanamadı. Aşağıdaki metni seçip kopyala."
+  "results.copyFailed": "Otomatik kopyalanamadı. Aşağıdaki metni seçip kopyala.",
+  "lobby.level": "Zorluk seviyesi",
+  "lobby.best": "En iyi",
+  "lobby.noBest": "Henüz puan yok",
+  "results.newBest": "Yeni rekor!",
+  "layout.swap": "Koç ve kamerayı değiştir"
 }

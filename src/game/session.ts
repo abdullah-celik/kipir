@@ -23,16 +23,19 @@ function coachReference(routine: Routine, tol: Tolerance): number[] {
   const spb = 60 / routine.bpm;
   return routine.moves.map((move) => {
     const mt = move.beat * spb;
+    // Search a bit before the window too: the coach may arrive before it opens.
+    const from = -tol.early - 0.5;
     let best = -1;
     let at = 0;
-    for (let d = -tol.early; d <= tol.late; d += 0.01) {
+    for (let d = from; d <= tol.late; d += 0.01) {
       const s = matchScore(coachPoseAt(routine, (mt + d) / spb), move, tol);
       if (s > best + 1e-6) {
         best = s;
         at = d;
       }
     }
-    return at;
+    // Pose already held from the previous move: no clear arrival to time.
+    return at <= from + 0.011 ? NaN : at;
   });
 }
 

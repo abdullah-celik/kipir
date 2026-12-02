@@ -40,6 +40,7 @@ const END = B2 + 8 * BEATS_PER_BAR;
 export const neonWarmup: Routine = {
   id: 'neon-warmup',
   title: { en: 'Neon Warm-up', tr: 'Neon Isınma' },
+  level: 1,
   bpm: 112,
   beatsPerBar: BEATS_PER_BAR,
   countInBeats: BEATS_PER_BAR,

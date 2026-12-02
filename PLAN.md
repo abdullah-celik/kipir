@@ -127,7 +127,7 @@ public/
 | M0 Setup | Vite + TS repo, camera and MediaPipe skeleton on screen, deployed to a free host (GitHub Pages, Netlify or Vercel) | ~1 weekend |
 | M1 Core loop | One routine, audio sync, scoring, results (= MVP) | 1–2 weeks |
 | M2 Playtest | Test on 3+ phones and with 5+ friends; tune scoring (tooling done: settings, timing analysis, reports; see PLAYTEST.md) | 1 week |
-| M3 2-player + menu | Local versus mode, routine select, high scores | 1–2 weeks |
+| M3 2-player + menu | Local versus mode, routine select, high scores (done: 3 routines incl. halay, phone-first coach view) | 1–2 weeks |
 | M4 Content tool | Routine extractor; add halay plus 2–3 generic routines | 2 weeks |
 | M5 Polish | Effects, sounds, onboarding, PWA install | ongoing |
 | Decision point | Is it fun? Do people replay it? Then decide whether to add teaching features | — |

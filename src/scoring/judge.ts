@@ -38,6 +38,8 @@ export class Judge {
   private idx = 0;
   private best = 0;
   private bestT = 0;
+  private bestAtOpen = false;
+  private windowFrames = 0;
   private baseTotal = 0;
   private readonly moves: Move[];
   private readonly secPerBeat: number;
@@ -70,7 +72,11 @@ export class Judge {
         if (this.live > this.best) {
           this.best = this.live;
           this.bestT = t - mt;
+          // Best already on the window's first frame: the player was there
+          // before it opened, so the true arrival time is unknown.
+          this.bestAtOpen = this.windowFrames === 0;
         }
+        this.windowFrames++;
         break;
       }
       events.push(this.finalize());
@@ -91,7 +97,9 @@ export class Judge {
     if (rating === 'miss') this.combo = 0;
     else {
       if (rating !== 'ok') this.combo++;
-      this.timing.push(this.bestT - (this.reference[this.idx] ?? 0));
+      const ref = this.reference[this.idx] ?? 0;
+      // NaN reference = timing can't be measured for this move; skip it.
+      if (!Number.isNaN(ref) && !this.bestAtOpen) this.timing.push(this.bestT - ref);
     }
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     const points = Math.round(base * (1 + Math.min(this.combo, 20) * 0.025));
@@ -102,6 +110,8 @@ export class Judge {
     this.idx++;
     this.best = 0;
     this.bestT = 0;
+    this.bestAtOpen = false;
+    this.windowFrames = 0;
     this.live = 0;
     return event;
   }

@@ -4,7 +4,14 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
-## Status: M2 (playtest tooling)
+## Status: M3 (menu, routines, high scores)
+
+- Phone-first layout: the coach is the big view, your camera is a small box (tap it or ⇄ to swap)
+- Your own pose is drawn as a "ghost" over the coach, so you can compare at a glance
+- Routine menu with 3 routines: Neon Warm-up (easy), Halay (medium, folk theme, davul + zurna-style music), Neon Groove (hard)
+- Best score per routine and difficulty, saved on the device
+
+### From M2
 
 - ⚙ Settings: difficulty (Easy/Normal/Hard), timing offset, limb colour feedback, debug info, theme, model
 - Results screen measures your timing and suggests an offset; "Copy playtest report" for testers

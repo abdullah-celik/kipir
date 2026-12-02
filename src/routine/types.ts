@@ -72,6 +72,10 @@ export interface SongSection {
   pad?: boolean;
   stabs?: boolean;
   arp?: boolean;
+  /** Folk drum (davul): deep "düm" on the beat, "tek" stick hits between. */
+  davul?: boolean;
+  /** Reedy lead (zurna-like) playing the song's melody. */
+  zurna?: boolean;
 }
 
 /** Music is generated in the browser from this spec, so there are no licensing issues. */
@@ -80,11 +84,15 @@ export interface SongSpec {
   sections: SongSection[];
   /** Adds a final one-bar hit after the last section. */
   endHit: boolean;
+  /** Melody as MIDI notes per eighth note (0 = rest); loops over the song's bars. */
+  melody?: number[];
 }
 
 export interface Routine {
   id: string;
   title: { en: string; tr: string };
+  /** 1 = easy, 2 = medium, 3 = hard (shown on the routine card). */
+  level: 1 | 2 | 3;
   bpm: number;
   beatsPerBar: number;
   /** Beats of count-in before the music proper starts. */

@@ -103,24 +103,50 @@ export interface CoachColors {
   accent: string;
 }
 
-/** Big dancing coach on top, the next three moves underneath. */
+export interface Ghost {
+  /** The player's limb angles (missing limbs are filled in as relaxed). */
+  angles: PoseAngles;
+  color: string;
+}
+
+/**
+ * Big dancing coach on top, the next three moves underneath. "Ghosts" are
+ * the players' own poses drawn on the same body, so on a small screen you
+ * can compare yourself to the coach at a glance.
+ */
 export function drawCoachPanel(
   ctx: CanvasRenderingContext2D,
   routine: Routine,
   beat: number,
   colors: CoachColors,
+  ghosts: Ghost[] = [],
 ): void {
   const { width: w, height: h } = ctx.canvas;
   ctx.clearRect(0, 0, w, h);
 
-  // Coach
-  const figH = h * 0.72;
-  const u = Math.min(figH / 5.4, w / 4.2);
+  // Coach (with player ghosts behind it). Leave room at the top for the score
+  // HUD when this is the big view, and at the bottom for the upcoming strip.
+  const big = w > 400;
+  const topPad = big ? h * 0.13 : h * 0.02;
+  const figH = h * 0.76 - topPad;
+  const u = Math.min(figH / 5.3, w / 4.2);
   const bob = beat >= 0 ? 0.06 * u * (0.5 - 0.5 * Math.cos(2 * Math.PI * beat)) : 0;
-  drawFigure(ctx, coachPoseAt(routine, beat), w / 2, 1.65 * u + bob + h * 0.02, u, {
+  const neckY = topPad + 1.5 * u + bob;
+  const lineWidth = Math.max(3, u * 0.18);
+  for (const g of ghosts) {
+    ctx.save();
+    ctx.globalAlpha = 0.55;
+    drawFigure(ctx, fullPose(g.angles), w / 2, neckY, u, {
+      color: g.color,
+      glow: 'transparent',
+      lineWidth: lineWidth * 0.8,
+    });
+    ctx.restore();
+  }
+  drawFigure(ctx, coachPoseAt(routine, beat), w / 2, neckY, u, {
     color: colors.coach,
     glow: colors.coachGlow,
-    lineWidth: Math.max(3, u * 0.18),
+    lineWidth,
   });
 
   // Upcoming moves strip

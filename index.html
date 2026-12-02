@@ -84,14 +84,14 @@
         </section>
 
         <section id="stage" class="screen" hidden>
-          <canvas id="view"></canvas>
+          <canvas id="view" class="view pip" aria-label="Camera"></canvas>
           <div class="hud">
             <span><span data-i18n="hud.fps">FPS</span> <b id="hud-fps">0</b></span>
             <span><span data-i18n="hud.people">People</span> <b id="hud-people">0</b></span>
             <span id="hud-delegate" class="muted"></span>
             <span id="hud-debug" class="debug" hidden></span>
           </div>
-          <canvas id="coach" hidden></canvas>
+          <canvas id="coach" class="view main" aria-label="Coach" hidden></canvas>
 
           <div id="game-hud" hidden>
             <div class="progress"><div id="progress-bar"></div></div>
@@ -105,11 +105,7 @@
           <p id="status" class="status" aria-live="polite"></p>
 
           <div id="lobby" class="lobby">
-            <div class="routine-card">
-              <small data-i18n="lobby.routine">Routine</small>
-              <strong id="routine-title"></strong>
-              <span id="routine-meta" class="muted"></span>
-            </div>
+            <div id="routine-list" class="routine-list" role="radiogroup" aria-label="Routine"></div>
             <button type="button" id="play-btn" class="cta" disabled data-i18n="lobby.preparing">Preparing music…</button>
             <p id="lobby-error" class="error" role="alert" hidden></p>
           </div>
@@ -132,7 +128,10 @@
             </div>
           </div>
 
-          <button type="button" id="stop-btn" class="pill stop" data-i18n="controls.stop">Stop</button>
+          <div class="stage-actions">
+            <button type="button" id="swap-btn" class="pill icon" data-i18n-title="layout.swap">⇄</button>
+            <button type="button" id="stop-btn" class="pill" data-i18n="controls.stop">Stop</button>
+          </div>
           <div id="rotate-hint" class="overlay" hidden>
             <div class="card">
               <div class="rotate-icon" aria-hidden="true">⟳</div>

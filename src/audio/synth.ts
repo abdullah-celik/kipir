@@ -38,9 +38,15 @@ export async function renderSong(routine: Routine): Promise<AudioBuffer> {
       }
       const ci = musicBar % progression.length;
       const chord = progression[ci];
+      // Melody: one note per eighth, looping over the song's bars.
+      const melody = routine.song.melody ?? [];
+      const perBar = bpb * 2;
+      const melodyBars = Math.max(1, Math.floor(melody.length / perBar));
+      const mi = musicBar % melodyBars;
+      const barMelody = section.zurna ? melody.slice(mi * perBar, mi * perBar + perBar) : [];
       bars.push({
-        key: `${JSON.stringify(section)}|${ci}`,
-        job: (s) => renderBar(s, section, chord.bass, chord.notes, 0, spb, bpb),
+        key: `${JSON.stringify(section)}|${ci}|${section.zurna ? mi : '-'}`,
+        job: (s) => renderBar(s, section, chord.bass, chord.notes, 0, spb, bpb, barMelody),
       });
       musicBar++;
     }
@@ -100,11 +106,26 @@ function renderBar(
   t0: number,
   spb: number,
   bpb: number,
+  melody: number[] = [],
 ): void {
   const eighth = spb / 2;
   const sixteenth = spb / 4;
+  melody.forEach((note, i) => {
+    if (!note) return;
+    // Hold through following rests for a legato, reedy line.
+    let len = 1;
+    while (i + len < melody.length && melody[i + len] === 0) len++;
+    s.zurna(t0 + i * eighth, note, eighth * len * 0.95);
+  });
   for (let beat = 0; beat < bpb; beat++) {
     const t = t0 + beat * spb;
+    if (sec.davul) {
+      // "Düm" on every beat (stronger on 1 and 3), "tek" on the off-beat,
+      // plus a quick double "tek" leading into beats 2 and 4.
+      s.dum(t, beat % 2 === 0 ? 1 : 0.75);
+      s.tek(t + eighth, 0.3);
+      if (beat % 2 === 0) s.tek(t + eighth + sixteenth, 0.2);
+    }
     if (sec.kick) s.kick(t);
     if (sec.clap && beat % 2 === 1) s.clap(t);
     if (sec.hats) {
@@ -229,6 +250,52 @@ class Synth {
     for (const n of notes) {
       const g = this.env(t, 0.05, 0.004, dur, this.synthBus);
       this.osc('square', mtof(n), t, dur, g);
+    }
+  }
+
+  /** Davul bass side: a deep, boomy hit. */
+  dum(t: number, level: number): void {
+    const g = this.env(t, level, 0.003, 0.5, this.drums);
+    const o = this.osc('sine', 95, t, 0.55, g);
+    o.frequency.exponentialRampToValueAtTime(48, t + 0.18);
+    const thump = this.env(t, level * 0.35, 0.001, 0.08, this.drums);
+    this.noiseBurst(t, 0.1, 'lowpass', 400, thump);
+  }
+
+  /** Davul stick side: a short, bright "tek". */
+  tek(t: number, level: number): void {
+    const g = this.env(t, level, 0.001, 0.05, this.drums);
+    this.noiseBurst(t, 0.07, 'highpass', 2500, g);
+    const tone = this.env(t, level * 0.4, 0.001, 0.04, this.drums);
+    this.osc('triangle', 820, t, 0.06, tone);
+  }
+
+  /** Zurna-like reed lead: bright buzzy tone with vibrato. */
+  zurna(t: number, midi: number, dur: number): void {
+    const ctx = this.ctx;
+    const freq = mtof(midi);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.06, t + 0.03);
+    g.gain.setValueAtTime(0.06, t + Math.max(0.03, dur - 0.05));
+    g.gain.linearRampToValueAtTime(0.0001, t + dur);
+    const band = ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1400;
+    band.Q.value = 0.9;
+    g.connect(band).connect(this.synthBus);
+
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 5.5;
+    const depth = ctx.createGain();
+    depth.gain.value = freq * 0.012;
+    lfo.connect(depth);
+    lfo.start(t);
+    lfo.stop(t + dur + 0.05);
+
+    for (const type of ['sawtooth', 'square'] as OscillatorType[]) {
+      const o = this.osc(type, freq, t, dur, g);
+      depth.connect(o.frequency);
     }
   }
 
