@@ -7,6 +7,7 @@ import { startCamera, stopCamera } from '../camera/camera';
 import { getLang, setLang } from '../i18n';
 import { POSE_CONNECTIONS, PoseTracker } from '../pose/tracker';
 import type { Pose } from '../pose/landmarks';
+import { PoseSmoother } from '../pose/smoothing';
 import { drawCoachPanel, drawFigure, fullPose } from '../render/coach';
 import { mirrorPose } from '../routine/poses';
 import {
@@ -112,6 +113,8 @@ const els = {
   ytPlayer: $('#yt-player'),
   ytSaveNote: $('#yt-save-note'),
   serverAuto: $<HTMLButtonElement>('#server-auto'),
+  watchStart: $<HTMLButtonElement>('#watch-start'),
+  videoBox: $('.video-box'),
   serverBox: $<HTMLDetailsElement>('#server-box'),
   serverUrl: $<HTMLInputElement>('#server-url'),
   serverCheck: $<HTMLButtonElement>('#server-check'),
@@ -151,6 +154,19 @@ const st = {
   lastLiveTime: -1,
   /** YouTube video the routine should play over (dance-along or home-server fetch). */
   ytLinkId: null as string | null,
+  /** "Watch & create": tab capture of the YouTube player. */
+  watching: false,
+  watchStream: null as MediaStream | null,
+  watchVideo: null as HTMLVideoElement | null,
+  watchCanvas: document.createElement('canvas'),
+  watchTracker: null as PoseTracker | null,
+  watchTarget: { x: 0.5, y: 0.55 } as VideoPoint,
+  watchSmoother: null as PoseSmoother | null,
+  watchLost: 0,
+  watchLastT: -1,
+  watchLastFrame: -1,
+  watchScrollY: 0,
+  watchPauseUntil: 0,
 };
 
 // ---------- Media source: a video file or a YouTube video ----------
@@ -757,6 +773,8 @@ function withYouTube(file: RoutineFile, g: BeatGrid): RoutineFile {
 
 function leaveYouTube(): void {
   if (st.ytRecording) void finishDanceAlong();
+  if (st.watching) finishWatching();
+  els.watchStart.disabled = true;
   st.yt?.destroy();
   st.yt = null;
   show(els.ytBox, false);
@@ -798,6 +816,7 @@ els.ytLoad.addEventListener('click', async () => {
   });
   st.yt.onStateChange((state) => {
     if (state === YT_STATE.ENDED && st.ytRecording) void finishDanceAlong();
+    if (state === YT_STATE.ENDED && st.watching) finishWatching();
   });
   // Reset the routine being built.
   st.frames = [];
@@ -818,6 +837,7 @@ els.ytLoad.addEventListener('click', async () => {
   if (!els.titleEn.value) els.titleEn.value = st.yt.title.slice(0, 60);
   show(els.ytSaveNote);
   els.ytRec.disabled = false;
+  els.watchStart.disabled = false;
   els.ytStatus.textContent = s('yt.ready', { title: st.yt.title || id });
 });
 
@@ -851,7 +871,10 @@ els.ytRec.addEventListener('click', async () => {
   st.yt.play();
 });
 
-els.ytStop.addEventListener('click', () => void finishDanceAlong());
+els.ytStop.addEventListener('click', () => {
+  if (st.watching) finishWatching();
+  else void finishDanceAlong();
+});
 
 /** Called every frame while recording: store the player's pose at the video's time. */
 function recordDanceAlongFrame(): void {
@@ -889,6 +912,178 @@ async function finishDanceAlong(): Promise<void> {
   st.overrides.clear();
   [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p));
   els.ytStatus.textContent = s('yt.done', { n: st.frames.length });
+  recompute();
+}
+
+// ---------- Watch & create: tab capture of the YouTube player ----------
+
+type DisplayMediaOptions = DisplayMediaStreamOptions & {
+  preferCurrentTab?: boolean;
+  selfBrowserSurface?: 'include' | 'exclude';
+};
+
+els.watchStart.addEventListener('click', async () => {
+  if (!st.yt || st.watching || st.ytRecording) return;
+  if (!navigator.mediaDevices?.getDisplayMedia) {
+    els.ytStatus.textContent = s('watch.unsupported');
+    return;
+  }
+  let stream: MediaStream;
+  try {
+    // Ask to share this tab; the capture is cropped to the YouTube player.
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser', frameRate: 30 },
+      audio: false,
+      preferCurrentTab: true,
+      selfBrowserSurface: 'include',
+    } as DisplayMediaOptions);
+  } catch {
+    els.ytStatus.textContent = s('watch.denied');
+    return;
+  }
+  const track = stream.getVideoTracks()[0];
+  const surface = (track.getSettings() as { displaySurface?: string }).displaySurface;
+  if (surface && surface !== 'browser') {
+    stream.getTracks().forEach((t) => t.stop());
+    els.ytStatus.textContent = s('watch.wrongSurface');
+    return;
+  }
+
+  els.watchStart.disabled = true;
+  els.ytRec.disabled = true;
+  els.ytStatus.textContent = s('watch.loading');
+  try {
+    if (!st.watchTracker) {
+      try {
+        st.watchTracker = await PoseTracker.create('full', MAX_DANCERS);
+      } catch {
+        st.watchTracker = await PoseTracker.create('lite', MAX_DANCERS);
+      }
+    }
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    els.ytStatus.textContent = String(err);
+    els.watchStart.disabled = false;
+    els.ytRec.disabled = false;
+    return;
+  }
+
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.srcObject = stream;
+  await video.play();
+  track.addEventListener('ended', () => finishWatching()); // "Stop sharing" in the browser bar
+
+  st.watchStream = stream;
+  st.watchVideo = video;
+  st.watchTarget = st.target ?? { x: 0.5, y: 0.55 };
+  st.watchSmoother = new PoseSmoother();
+  st.watchLost = 0;
+  st.watchLastT = -1;
+  st.watchLastFrame = -1;
+  st.frames = [];
+  st.watching = true;
+  els.videoBox.classList.add('watching');
+  els.videoBox.scrollIntoView({ block: 'nearest' });
+  st.watchScrollY = window.scrollY;
+  st.watchPauseUntil = performance.now() + 300;
+  // Sample every captured frame (not just animation frames) where supported.
+  const rvfc = (video as HTMLVideoElement & {
+    requestVideoFrameCallback?: (cb: () => void) => number;
+  }).requestVideoFrameCallback?.bind(video);
+  if (rvfc) {
+    const onFrame = () => {
+      if (!st.watching || st.watchVideo !== video) return;
+      watchFrame();
+      rvfc(onFrame);
+    };
+    rvfc(onFrame);
+  }
+  els.ytStop.disabled = false;
+  els.license.value = 'Personal use (YouTube)';
+  els.author.value = st.yt.author || els.author.value;
+  st.yt.setRate(Number(els.ytSpeed.value));
+  st.yt.play();
+});
+
+/** Called every frame while watching: crop the player out of the tab capture and detect poses. */
+function watchFrame(): void {
+  const video = st.watchVideo;
+  if (!st.watching || !st.yt || !st.watchTracker || !video || !video.videoWidth) return;
+  if (!st.yt.playing || video.currentTime === st.watchLastFrame) return;
+  st.watchLastFrame = video.currentTime;
+
+  const t = st.yt.time();
+  // Ads and buffering: the main video's time doesn't move, so skip those frames.
+  if (t <= st.watchLastT + 0.01) return;
+  // While the page scrolls, the captured frame lags behind the player's
+  // position on screen, so the crop would be off: skip a moment.
+  const now = performance.now();
+  if (window.scrollY !== st.watchScrollY) {
+    st.watchScrollY = window.scrollY;
+    st.watchPauseUntil = now + 300;
+  }
+  if (now < st.watchPauseUntil) return;
+
+  const rect = els.ytBox.getBoundingClientRect();
+  if (rect.width < 50 || rect.bottom <= 0 || rect.top >= window.innerHeight) return;
+  const sx = video.videoWidth / window.innerWidth;
+  const sy = video.videoHeight / window.innerHeight;
+  const cropW = rect.width * sx;
+  const cropH = rect.height * sy;
+  const scale = Math.min(1, 640 / cropW);
+  const cv = st.watchCanvas;
+  cv.width = Math.round(cropW * scale);
+  cv.height = Math.round(cropH * scale);
+  cv.getContext('2d')!.drawImage(video, rect.left * sx, rect.top * sy, cropW, cropH, 0, 0, cv.width, cv.height);
+
+  st.watchLastT = t;
+  const ts = performance.now();
+  const poses = st.watchTracker.detectRaw(cv, ts);
+  const near = nearestDancer(poses, st.watchTarget, cv.width, cv.height);
+  const limit = st.frames.length === 0 || st.watchLost > 15 ? Infinity : Math.max(cv.width, cv.height) * 0.12 * (1 + st.watchLost);
+  if (near && near.distance <= limit) {
+    const pose = st.watchSmoother!.smooth(poses[near.index], ts);
+    st.watchTarget = bodyCenter(poses[near.index]);
+    st.watchLost = 0;
+    st.frames.push({ t, angles: poseToAngles(pose, cv.width, cv.height) });
+    if (st.frames.length % 10 === 0) els.ytStatus.textContent = s('watch.running', { n: st.frames.length });
+  } else {
+    st.watchLost++;
+  }
+}
+
+function finishWatching(): void {
+  if (!st.watching) return;
+  st.watching = false;
+  st.watchStream?.getTracks().forEach((t) => t.stop());
+  st.watchStream = null;
+  st.watchVideo = null;
+  st.yt?.pause();
+  els.videoBox.classList.remove('watching');
+  els.ytStop.disabled = true;
+  els.watchStart.disabled = !st.yt;
+  els.ytRec.disabled = !st.yt;
+  st.frames.sort((a, b) => a.t - b.t);
+  if (st.frames.length < 20) {
+    els.ytStatus.textContent = s('watch.tooFew');
+    return;
+  }
+  showCapturedFrames();
+  els.ytStatus.textContent = s('watch.done', { n: st.frames.length });
+}
+
+/** After recording or watching: set up the beat grid and moves from st.frames. */
+function showCapturedFrames(): void {
+  st.energy = motionEnergy(st.frames);
+  const first = st.frames[0].t;
+  const last = st.frames[st.frames.length - 1].t;
+  els.trimStart.value = first.toFixed(1);
+  els.trimEnd.value = last.toFixed(1);
+  if (!Number(els.firstMove.value) || Number(els.firstMove.value) < first) els.firstMove.value = first.toFixed(2);
+  st.overrides.clear();
+  [els.pGrid, els.pMoves, els.pSave].forEach((p) => show(p));
   recompute();
 }
 
@@ -1070,6 +1265,7 @@ function loop(): void {
   drawCoach();
   updateRecOverlay();
   recordDanceAlongFrame();
+  watchFrame();
 }
 
 // ---------- Boot ----------

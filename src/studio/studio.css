@@ -304,3 +304,20 @@ progress {
   font-size: 0.9rem;
   margin-bottom: 8px;
 }
+
+.choice {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.choice .help {
+  margin-top: 6px;
+}
+
+/* Keep the YouTube player clearly on screen while it is being watched. */
+.video-box.watching {
+  outline: 3px solid var(--accent-2);
+  outline-offset: 2px;
+}

@@ -45,7 +45,7 @@
                 <input type="file" id="file-input" accept="video/*" hidden />
               </label>
               <button type="button" id="record-open" class="pill" data-s="source.record">🎥 Record myself</button>
-              <button type="button" id="yt-open" class="pill" data-s="source.youtube">▶ YouTube dance-along</button>
+              <button type="button" id="yt-open" class="cta small" data-s="source.youtube">🤖 From a YouTube link</button>
             </div>
             <p class="help" data-s="source.help"></p>
 
@@ -67,22 +67,19 @@
               <p class="help" data-s="yt.help"></p>
               <div class="row">
                 <input id="yt-url" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" class="grow" />
-                <button type="button" id="yt-load" class="pill" data-s="yt.load">Load</button>
+                <button type="button" id="yt-load" class="pill" data-s="yt.load">Load video</button>
               </div>
-              <div class="row">
-                <button type="button" id="server-auto" class="cta small" data-s="server.auto">🤖 Let my home server watch it</button>
+
+              <div class="choice">
+                <button type="button" id="watch-start" class="cta small" disabled data-s="watch.start">🤖 Watch &amp; create moves</button>
+                <p class="help" data-s="watch.help"></p>
               </div>
-              <details id="server-box" class="server-box">
-                <summary data-s="server.label">Home server (optional)</summary>
-                <p class="help" data-s="server.help"></p>
-                <div class="row">
-                  <input id="server-url" type="url" inputmode="url" placeholder="https://your-server.tailnet.ts.net" class="grow" />
-                  <button type="button" id="server-check" class="pill small" data-s="server.check">Check</button>
-                </div>
-                <p id="server-status" class="help" aria-live="polite"></p>
-              </details>
+              <div class="choice">
+                <button type="button" id="yt-rec" class="pill" disabled data-s="yt.rec">💃 Dance along &amp; record myself</button>
+                <p class="help" data-s="yt.recHelp"></p>
+              </div>
+
               <div class="row">
-                <button type="button" id="yt-rec" class="cta small" disabled data-s="yt.rec">● Dance along &amp; record</button>
                 <button type="button" id="yt-stop" class="pill" disabled data-s="rec.stop">■ Stop</button>
                 <label><span data-s="yt.speed">Speed</span>
                   <select id="yt-speed">
@@ -93,6 +90,19 @@
                 </label>
               </div>
               <p id="yt-status" class="help" aria-live="polite"></p>
+
+              <details id="server-box" class="server-box">
+                <summary data-s="server.label">Home server (optional)</summary>
+                <p class="help" data-s="server.help"></p>
+                <div class="row">
+                  <input id="server-url" type="url" inputmode="url" placeholder="https://your-server.tailnet.ts.net" class="grow" />
+                  <button type="button" id="server-check" class="pill small" data-s="server.check">Check</button>
+                </div>
+                <div class="row">
+                  <button type="button" id="server-auto" class="pill small" data-s="server.auto">🏠 Let my home server fetch it</button>
+                </div>
+                <p id="server-status" class="help" aria-live="polite"></p>
+              </details>
             </div>
 
             <fieldset class="sub">

@@ -45,7 +45,13 @@ export function candidates(frames: Frame[], grid: BeatGrid, window = 0.08): Cand
   const step = (grid.every * 60) / grid.bpm;
   const segs = grid.legs ? [...ARMS, ...LEGS] : ARMS;
   for (let i = 0, t = grid.firstMove; t <= grid.end + 1e-6 && i < 600; i++, t = grid.firstMove + i * step) {
-    const near = frames.filter((f) => Math.abs(f.t - t) <= window);
+    let near = frames.filter((f) => Math.abs(f.t - t) <= window);
+    if (!near.length) {
+      // Sparse sampling (slow device / live capture): use the nearest frame if it's close.
+      let best: Frame | null = null;
+      for (const f of frames) if (!best || Math.abs(f.t - t) < Math.abs(best.t - t)) best = f;
+      if (best && Math.abs(best.t - t) <= 0.25) near = [best];
+    }
     const pose: PoseAngles = {};
     for (const s of segs) {
       const vals = near.map((f) => f.angles[s]).filter((v): v is number => v !== undefined);

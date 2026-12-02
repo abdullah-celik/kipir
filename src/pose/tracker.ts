@@ -59,7 +59,7 @@ export class PoseTracker {
   }
 
   /** Raw (unsmoothed, unsorted) poses of everyone in the frame. */
-  detectRaw(video: HTMLVideoElement, nowMs: number): Pose[] {
+  detectRaw(video: HTMLVideoElement | HTMLCanvasElement, nowMs: number): Pose[] {
     const ts = Math.max(Math.round(nowMs), this.lastTs + 1);
     this.lastTs = ts;
     const result = this.landmarker.detectForVideo(video, ts);
@@ -69,7 +69,7 @@ export class PoseTracker {
   }
 
   /** Returns smoothed poses ordered left-to-right as seen on the mirrored screen. */
-  detect(video: HTMLVideoElement, nowMs: number): Pose[] {
+  detect(video: HTMLVideoElement | HTMLCanvasElement, nowMs: number): Pose[] {
     const poses = this.detectRaw(video, nowMs);
     const ts = this.lastTs;
 
