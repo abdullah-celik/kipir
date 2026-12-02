@@ -4,7 +4,13 @@ A browser dance game that tracks your body with any device's camera. Pose detect
 
 See [PLAN.md](PLAN.md) for the full project plan and milestones.
 
-## Status: M1 (core game loop)
+## Status: M2 (playtest tooling)
+
+- ⚙ Settings: difficulty (Easy/Normal/Hard), timing offset, limb colour feedback, debug info, theme, model
+- Results screen measures your timing and suggests an offset; "Copy playtest report" for testers
+- See [PLAYTEST.md](PLAYTEST.md) for how to run the playtest
+
+### From M1
 
 - One routine, *Neon Warm-up* (112 BPM, 68 moves), with music generated in the browser (no licensing)
 - Animated skeleton coach with a strip previewing the next moves

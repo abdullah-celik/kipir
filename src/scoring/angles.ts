@@ -1,6 +1,7 @@
 import { VISIBLE, type Pose } from '../pose/landmarks';
 import { norm } from '../routine/poses';
 import { DEFAULT_WEIGHTS, SEGMENT_JOINTS, SEGMENTS, type Move, type PoseAngles } from '../routine/types';
+import { TOLERANCE, type Tolerance } from './difficulty';
 
 /**
  * Converts tracked landmarks to segment angles in mirrored screen space.
@@ -21,12 +22,14 @@ export function poseToAngles(pose: Pose, width: number, height: number): PoseAng
   return out;
 }
 
-/** Full credit within FULL degrees, none beyond ZERO degrees, linear between. */
-const FULL = 20;
-const ZERO = 70;
+/** 0..1 credit for one limb that is `diff` degrees off. */
+export function segmentScore(diff: number, tol: Tolerance): number {
+  const d = Math.abs(diff);
+  return d <= tol.full ? 1 : d >= tol.zero ? 0 : 1 - (d - tol.full) / (tol.zero - tol.full);
+}
 
 /** 0..1 similarity between the player's angles and a move's target pose. */
-export function matchScore(player: PoseAngles, move: Move): number {
+export function matchScore(player: PoseAngles, move: Move, tol: Tolerance = TOLERANCE.normal): number {
   let total = 0;
   let weightSum = 0;
   for (const [seg, target] of Object.entries(move.pose) as [keyof PoseAngles, number][]) {
@@ -34,9 +37,7 @@ export function matchScore(player: PoseAngles, move: Move): number {
     weightSum += w;
     const actual = player[seg];
     if (actual === undefined) continue; // not visible: no credit
-    const diff = Math.abs(norm(actual - target));
-    const s = diff <= FULL ? 1 : diff >= ZERO ? 0 : 1 - (diff - FULL) / (ZERO - FULL);
-    total += w * s;
+    total += w * segmentScore(norm(actual - target), tol);
   }
   return weightSum > 0 ? total / weightSum : 0;
 }

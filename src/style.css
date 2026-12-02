@@ -600,3 +600,150 @@ button:disabled {
     font-size: 1.25rem;
   }
 }
+
+/* ---------- M2: settings, debug, timing tip, report ---------- */
+.pill.icon {
+  width: 40px;
+  padding: 0;
+  font-size: 1.15rem;
+}
+
+.pill.small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 0.85rem;
+}
+
+.settings {
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg-2);
+  color: var(--text);
+  box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.settings::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(3px);
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+}
+
+.settings-form h2 {
+  margin: 0;
+}
+
+.settings fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings legend {
+  margin-bottom: 6px;
+  font-weight: 700;
+}
+
+.segmented.wide {
+  display: flex;
+  padding: 4px;
+}
+
+.segmented.wide button {
+  flex: 1;
+  min-height: 36px;
+}
+
+.settings .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.settings input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+}
+
+.settings output {
+  min-width: 64px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
+.settings .grid2 {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.settings .grid2 .label {
+  display: inline;
+}
+
+.help {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.help.version {
+  text-align: center;
+}
+
+.hud .debug {
+  color: var(--accent-2);
+}
+
+.timing-tip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+  font-size: 0.9rem;
+}
+
+.report-text {
+  max-height: 160px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.4);
+  color: var(--text);
+  font-size: 0.75rem;
+  text-align: left;
+  white-space: pre-wrap;
+  user-select: all;
+}

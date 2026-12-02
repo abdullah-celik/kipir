@@ -17,8 +17,11 @@ function detectLang(): Lang {
 let current: Lang = detectLang();
 const listeners = new Set<() => void>();
 
-export function t(key: MessageKey): string {
-  return dictionaries[current][key] ?? dictionaries.en[key] ?? key;
+/** Looks up a message; `{name}` placeholders are filled from `vars`. */
+export function t(key: MessageKey, vars?: Record<string, string | number>): string {
+  let s = dictionaries[current][key] ?? dictionaries.en[key] ?? key;
+  if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v));
+  return s;
 }
 
 export function getLang(): Lang {
@@ -41,5 +44,10 @@ export function applyTranslations(root: ParentNode = document): void {
   document.documentElement.lang = current;
   root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
     el.textContent = t(el.dataset.i18n as MessageKey);
+  });
+  root.querySelectorAll<HTMLElement>('[data-i18n-title]').forEach((el) => {
+    const label = t(el.dataset.i18nTitle as MessageKey);
+    el.title = label;
+    el.setAttribute('aria-label', label);
   });
 }

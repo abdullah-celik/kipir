@@ -1,12 +1,9 @@
 import type { Move, PoseAngles } from '../routine/types';
 import { matchScore } from './angles';
+import { TOLERANCE, type Tolerance } from './difficulty';
 
 export type Rating = 'perfect' | 'great' | 'ok' | 'miss';
 export const RATINGS: Rating[] = ['perfect', 'great', 'ok', 'miss'];
-
-/** Seconds before / after the beat in which a pose counts. */
-export const EARLY = 0.25;
-export const LATE = 0.35;
 
 const THRESHOLDS: [Rating, number][] = [
   ['perfect', 0.85],
@@ -33,30 +30,47 @@ export class Judge {
   combo = 0;
   maxCombo = 0;
   counts: Record<Rating, number> = { perfect: 0, great: 0, ok: 0, miss: 0 };
+  /** Live match (0..1) for the move currently in its window, for the debug overlay. */
+  live = 0;
+  /** Per hit move: seconds the player was behind (+) or ahead of (−) the coach. */
+  readonly timing: number[] = [];
 
   private idx = 0;
   private best = 0;
+  private bestT = 0;
   private baseTotal = 0;
   private readonly moves: Move[];
   private readonly secPerBeat: number;
+  private readonly tol: Tolerance;
+  private readonly reference: number[];
 
-  constructor(moves: Move[], bpm: number) {
+  /**
+   * `reference[i]`: seconds relative to move i's beat at which someone copying
+   * the coach exactly would first hit the pose. Timing is measured against it.
+   */
+  constructor(moves: Move[], bpm: number, tol: Tolerance = TOLERANCE.normal, reference: number[] = []) {
     this.moves = moves;
     this.secPerBeat = 60 / bpm;
+    this.tol = tol;
+    this.reference = reference;
   }
 
   private moveTime(i: number): number {
     return this.moves[i].beat * this.secPerBeat;
   }
 
-  /** Feed the current song time and the player's angles (null if not detected). */
+  /** Feed the (offset-corrected) song time and the player's angles (null if not detected). */
   update(t: number, angles: PoseAngles | null): JudgeEvent[] {
     const events: JudgeEvent[] = [];
     while (this.idx < this.moves.length) {
       const mt = this.moveTime(this.idx);
-      if (t < mt - EARLY) break;
-      if (t <= mt + LATE) {
-        if (angles) this.best = Math.max(this.best, matchScore(angles, this.moves[this.idx]));
+      if (t < mt - this.tol.early) break;
+      if (t <= mt + this.tol.late) {
+        this.live = angles ? matchScore(angles, this.moves[this.idx], this.tol) : 0;
+        if (this.live > this.best) {
+          this.best = this.live;
+          this.bestT = t - mt;
+        }
         break;
       }
       events.push(this.finalize());
@@ -75,7 +89,10 @@ export class Judge {
     const rating = rate(this.best);
     const base = BASE_POINTS[rating];
     if (rating === 'miss') this.combo = 0;
-    else if (rating !== 'ok') this.combo++;
+    else {
+      if (rating !== 'ok') this.combo++;
+      this.timing.push(this.bestT - (this.reference[this.idx] ?? 0));
+    }
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     const points = Math.round(base * (1 + Math.min(this.combo, 20) * 0.025));
     this.score += points;
@@ -84,6 +101,8 @@ export class Judge {
     const event = { moveIndex: this.idx, rating, points, combo: this.combo };
     this.idx++;
     this.best = 0;
+    this.bestT = 0;
+    this.live = 0;
     return event;
   }
 
@@ -96,5 +115,15 @@ export class Judge {
   get stars(): number {
     const a = this.accuracy;
     return a >= 0.9 ? 5 : a >= 0.75 ? 4 : a >= 0.6 ? 3 : a >= 0.4 ? 2 : a >= 0.2 ? 1 : 0;
+  }
+
+  /**
+   * Median timing of hits in ms relative to the coach (positive = behind),
+   * or null with too few hits to say. Mostly reaction time + camera lag.
+   */
+  get timingMs(): number | null {
+    if (this.timing.length < 5) return null;
+    const sorted = [...this.timing].sort((a, b) => a - b);
+    return Math.round(sorted[Math.floor(sorted.length / 2)] * 1000);
   }
 }

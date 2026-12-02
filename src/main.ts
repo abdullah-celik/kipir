@@ -2,7 +2,10 @@ import './style.css';
 import { renderSong } from './audio/synth';
 import { SongPlayer } from './audio/player';
 import { CameraError, startCamera, stopCamera } from './camera/camera';
+import { buildReport, copyText } from './game/report';
 import { GameSession } from './game/session';
+import { drawLimbFeedback } from './render/feedback';
+import { DIFFICULTIES, TOLERANCE, parseDifficulty, type Difficulty } from './scoring/difficulty';
 import { applyTranslations, getLang, onLangChange, setLang, t, type MessageKey } from './i18n';
 import { isFullBodyVisible, type Pose } from './pose/landmarks';
 import { PoseTracker, type ModelVariant } from './pose/tracker';
@@ -49,6 +52,21 @@ const els = {
   winner: $('#winner'),
   againBtn: $<HTMLButtonElement>('#again-btn'),
   backBtn: $<HTMLButtonElement>('#back-btn'),
+  settingsBtn: $<HTMLButtonElement>('#settings-btn'),
+  settings: $<HTMLDialogElement>('#settings'),
+  difficultyButtons: document.querySelectorAll<HTMLButtonElement>('[data-difficulty]'),
+  offsetRange: $<HTMLInputElement>('#offset-range'),
+  offsetValue: $<HTMLOutputElement>('#offset-value'),
+  offsetReset: $<HTMLButtonElement>('#offset-reset'),
+  feedbackToggle: $<HTMLInputElement>('#feedback-toggle'),
+  debugToggle: $<HTMLInputElement>('#debug-toggle'),
+  hudDebug: $('#hud-debug'),
+  appVersion: $('#app-version'),
+  timingTip: $('#timing-tip'),
+  timingText: $('#timing-text'),
+  timingApply: $<HTMLButtonElement>('#timing-apply'),
+  reportBtn: $<HTMLButtonElement>('#report-btn'),
+  reportStatus: $('#report-status'),
 };
 
 const ctx = els.canvas.getContext('2d')!;
@@ -77,7 +95,18 @@ const state = {
   fpsWindowStart: 0,
   statusKey: '' as MessageKey | '',
   countdownText: '',
+  difficulty: parseDifficulty(loadPref('difficulty')) as Difficulty,
+  offsetMs: clampOffset(Number(loadPref('offsetMs') ?? 0)),
+  feedback: loadPref('feedback') !== '0',
+  debug: loadPref('debug') === '1',
+  suggestedOffset: null as number | null,
 };
+
+function clampOffset(ms: number): number {
+  return Number.isFinite(ms) ? Math.max(-300, Math.min(400, Math.round(ms / 10) * 10)) : 0;
+}
+
+const signedMs = (ms: number) => `${ms > 0 ? '+' : ''}${ms} ms`;
 
 // ---------- Helpers ----------
 
@@ -103,8 +132,8 @@ function setPhase(phase: Phase): void {
   els.countdown.hidden = phase !== 'playing';
   els.scoreP2.hidden = state.players < 2;
   els.playerButtons.forEach((b) => (b.disabled = phase === 'playing'));
-  els.modelSelect.disabled = phase === 'playing';
-  els.themeSelect.disabled = phase === 'playing';
+  els.settingsBtn.disabled = phase === 'playing';
+  els.hudDebug.hidden = !state.debug;
   updateRotateHint();
 }
 
@@ -119,6 +148,20 @@ function renderControls(): void {
   els.routineTitle.textContent = state.routine.title[getLang()];
   els.routineMeta.textContent = `${state.routine.bpm} BPM · ${state.routine.moves.length} ${t('lobby.moves')}`;
   els.playBtn.textContent = state.songBuffer ? t('lobby.play') : t('lobby.preparing');
+  els.difficultyButtons.forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.difficulty === state.difficulty)),
+  );
+  els.offsetRange.value = String(state.offsetMs);
+  els.offsetValue.textContent = signedMs(state.offsetMs);
+  els.feedbackToggle.checked = state.feedback;
+  els.debugToggle.checked = state.debug;
+  els.hudDebug.hidden = !state.debug;
+}
+
+function setOffset(ms: number): void {
+  state.offsetMs = clampOffset(ms);
+  savePref('offsetMs', String(state.offsetMs));
+  renderControls();
 }
 
 function setStatus(key: MessageKey | ''): void {
@@ -182,6 +225,63 @@ els.modelSelect.addEventListener('change', async () => {
 });
 
 els.langToggle.addEventListener('click', () => setLang(getLang() === 'en' ? 'tr' : 'en'));
+
+els.settingsBtn.addEventListener('click', () => els.settings.showModal());
+els.settings.addEventListener('click', (e) => {
+  if (e.target === els.settings) els.settings.close(); // click on backdrop
+});
+
+els.difficultyButtons.forEach((btn) =>
+  btn.addEventListener('click', () => {
+    const d = btn.dataset.difficulty as Difficulty;
+    if (!DIFFICULTIES.includes(d)) return;
+    state.difficulty = d;
+    savePref('difficulty', d);
+    renderControls();
+  }),
+);
+
+els.offsetRange.addEventListener('input', () => setOffset(Number(els.offsetRange.value)));
+els.offsetReset.addEventListener('click', () => setOffset(0));
+
+els.feedbackToggle.addEventListener('change', () => {
+  state.feedback = els.feedbackToggle.checked;
+  savePref('feedback', state.feedback ? '1' : '0');
+});
+
+els.debugToggle.addEventListener('change', () => {
+  state.debug = els.debugToggle.checked;
+  savePref('debug', state.debug ? '1' : '0');
+  renderControls();
+});
+
+els.timingApply.addEventListener('click', () => {
+  if (state.suggestedOffset === null) return;
+  setOffset(state.suggestedOffset);
+  els.timingText.textContent = t('results.timingApplied', { ms: signedMs(state.offsetMs) });
+  els.timingApply.hidden = true;
+});
+
+els.reportBtn.addEventListener('click', async () => {
+  if (!state.session) return;
+  const report = buildReport(state.session, {
+    version: __APP_VERSION__,
+    difficulty: state.difficulty,
+    model: state.model,
+    delegate: state.tracker?.delegate ?? '?',
+  });
+  const ok = await copyText(report);
+  if (ok) {
+    els.reportStatus.textContent = t('results.copied');
+  } else {
+    // Fallback: show the text so it can be selected by hand.
+    els.reportStatus.textContent = t('results.copyFailed');
+    const pre = document.createElement('pre');
+    pre.className = 'report-text';
+    pre.textContent = report;
+    els.reportStatus.append(pre);
+  }
+});
 
 onLangChange(() => {
   renderControls();
@@ -282,7 +382,10 @@ async function startGame(): Promise<void> {
     showError(els.lobbyError, 'error.audio', err);
     return;
   }
-  state.session = new GameSession(state.routine, state.players, state.song);
+  state.session = new GameSession(state.routine, state.players, state.song, {
+    tolerance: TOLERANCE[state.difficulty],
+    offsetMs: state.offsetMs,
+  });
   state.countdownText = '';
   setPhase('playing');
 }
@@ -321,6 +424,30 @@ function renderResults(): void {
         </section>`;
     })
     .join('');
+
+  // Timing tip: the median delay between the beat and the player's best match
+  // suggests a better offset (camera + processing lag differ per device).
+  els.reportStatus.textContent = '';
+  const timings = session.judges.map((j) => j.timingMs).filter((m): m is number => m !== null);
+  state.suggestedOffset = null;
+  els.timingTip.hidden = true;
+  if (timings.length) {
+    const avg = Math.round(timings.reduce((a, b) => a + b, 0) / timings.length);
+    if (Math.abs(avg) >= 40) {
+      const suggested = clampOffset(session.settings.offsetMs + avg);
+      els.timingText.textContent = t(avg > 0 ? 'results.timingLate' : 'results.timingEarly', {
+        ms: Math.abs(avg),
+      });
+      if (suggested !== state.offsetMs) {
+        state.suggestedOffset = suggested;
+        els.timingApply.textContent = t('results.timingApply', { ms: signedMs(suggested) });
+        els.timingApply.hidden = false;
+      } else {
+        els.timingApply.hidden = true;
+      }
+      els.timingTip.hidden = false;
+    }
+  }
 
   if (session.judges.length === 2) {
     const [a, b] = session.judges.map((j) => j.score);
@@ -362,6 +489,29 @@ function frame(now: number): void {
     drawSkeleton(ctx, pose, { color, glow, lineWidth: 8 });
     if (state.players === 2) drawPlayerLabel(ctx, pose, `P${i + 1}`, color);
   });
+
+  if (session && state.feedback) {
+    const target = session.targetMove();
+    if (target) {
+      state.poses.forEach((pose, i) => {
+        const angles = session.angles[i];
+        if (angles) {
+          drawLimbFeedback(ctx, pose, angles, target, session.settings.tolerance, {
+            good: c.ok,
+            close: '#ffd23d',
+            off: c.error,
+          });
+        }
+      });
+    }
+  }
+
+  if (state.debug) {
+    els.hudDebug.textContent = session
+      ? `match ${session.judges.map((j) => Math.round(j.live * 100) + '%').join(' / ')} · ` +
+        `t ${session.judgeTime.toFixed(2)}s · ${state.difficulty} · ${signedMs(state.offsetMs)}`
+      : `${state.difficulty} · ${signedMs(state.offsetMs)} · v${__APP_VERSION__}`;
+  }
 
   if (session) {
     drawPopups(ctx, session.popups, state.poses, state.players, now, (r) => t(`rating.${r}` as MessageKey), ratingColor);
@@ -422,7 +572,9 @@ function updateFps(now: number): void {
   state.frames++;
   const elapsed = now - state.fpsWindowStart;
   if (elapsed >= 500) {
-    els.fps.textContent = String(Math.round((state.frames * 1000) / elapsed));
+    const fps = Math.round((state.frames * 1000) / elapsed);
+    els.fps.textContent = String(fps);
+    if (state.phase === 'playing') state.session?.fps.push(fps);
     state.frames = 0;
     state.fpsWindowStart = now;
   }
@@ -442,6 +594,7 @@ function updateLobbyStatus(): void {
 // Dev-only handle for debugging in the console (stripped from production builds).
 if (import.meta.env.DEV) Object.assign(window, { __kipir: state });
 
+els.appVersion.textContent = __APP_VERSION__;
 applyTheme(state.theme);
 applyTranslations();
 renderControls();

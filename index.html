@@ -17,23 +17,60 @@
             <button type="button" data-players="1" aria-pressed="true">1</button>
             <button type="button" data-players="2" aria-pressed="false">2</button>
           </div>
-          <label class="select">
-            <span class="label" data-i18n="controls.theme">Theme</span>
-            <select id="theme-select">
-              <option value="neon" data-i18n="theme.neon">Neon</option>
-              <option value="folk-neon" data-i18n="theme.folk-neon">Folk neon</option>
-            </select>
-          </label>
-          <label class="select">
-            <span class="label" data-i18n="controls.model">Model</span>
-            <select id="model-select">
-              <option value="lite" data-i18n="model.lite">Lite (fast)</option>
-              <option value="full" data-i18n="model.full">Full (accurate)</option>
-            </select>
-          </label>
           <button type="button" id="lang-toggle" class="pill" aria-label="Language">TR</button>
+          <button type="button" id="settings-btn" class="pill icon" aria-label="Settings" data-i18n-title="settings.title">⚙</button>
         </div>
       </header>
+
+      <dialog id="settings" class="settings">
+        <form method="dialog" class="settings-form">
+          <h2 data-i18n="settings.title">Settings</h2>
+
+          <fieldset>
+            <legend data-i18n="settings.difficulty">Difficulty</legend>
+            <div class="segmented wide" role="group">
+              <button type="button" data-difficulty="easy" data-i18n="difficulty.easy">Easy</button>
+              <button type="button" data-difficulty="normal" data-i18n="difficulty.normal">Normal</button>
+              <button type="button" data-difficulty="hard" data-i18n="difficulty.hard">Hard</button>
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend data-i18n="settings.offset">Timing offset</legend>
+            <div class="row">
+              <input type="range" id="offset-range" min="-300" max="400" step="10" value="0" />
+              <output id="offset-value">0 ms</output>
+              <button type="button" id="offset-reset" class="pill small" data-i18n="settings.reset">Reset</button>
+            </div>
+            <p class="help" data-i18n="settings.offsetHelp"></p>
+          </fieldset>
+
+          <fieldset>
+            <label class="check"><input type="checkbox" id="feedback-toggle" /> <span data-i18n="settings.feedback">Colour my limbs (green = right, red = fix)</span></label>
+            <label class="check"><input type="checkbox" id="debug-toggle" /> <span data-i18n="settings.debug">Show debug info</span></label>
+          </fieldset>
+
+          <fieldset class="grid2">
+            <label class="select">
+              <span class="label" data-i18n="controls.theme">Theme</span>
+              <select id="theme-select">
+                <option value="neon" data-i18n="theme.neon">Neon</option>
+                <option value="folk-neon" data-i18n="theme.folk-neon">Folk neon</option>
+              </select>
+            </label>
+            <label class="select">
+              <span class="label" data-i18n="controls.model">Model</span>
+              <select id="model-select">
+                <option value="lite" data-i18n="model.lite">Lite (fast)</option>
+                <option value="full" data-i18n="model.full">Full (accurate)</option>
+              </select>
+            </label>
+          </fieldset>
+
+          <p class="help version">Kıpır v<span id="app-version"></span></p>
+          <button type="submit" class="cta" data-i18n="settings.done">Done</button>
+        </form>
+      </dialog>
 
       <main>
         <section id="start-screen" class="screen">
@@ -52,6 +89,7 @@
             <span><span data-i18n="hud.fps">FPS</span> <b id="hud-fps">0</b></span>
             <span><span data-i18n="hud.people">People</span> <b id="hud-people">0</b></span>
             <span id="hud-delegate" class="muted"></span>
+            <span id="hud-debug" class="debug" hidden></span>
           </div>
           <canvas id="coach" hidden></canvas>
 
@@ -81,10 +119,16 @@
               <h2 data-i18n="results.title">Results</h2>
               <p id="winner" class="winner" hidden></p>
               <div id="results-body" class="results-body"></div>
+              <p id="timing-tip" class="timing-tip" hidden>
+                <span id="timing-text"></span>
+                <button type="button" id="timing-apply" class="pill small"></button>
+              </p>
               <div class="results-actions">
                 <button type="button" id="again-btn" class="cta" data-i18n="results.again">Play again</button>
                 <button type="button" id="back-btn" class="pill" data-i18n="results.back">Back</button>
+                <button type="button" id="report-btn" class="pill" data-i18n="results.report">Copy playtest report</button>
               </div>
+              <p id="report-status" class="help" aria-live="polite"></p>
             </div>
           </div>
 
