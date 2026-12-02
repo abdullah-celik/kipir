@@ -1,0 +1,21 @@
+{
+  "name": "dance-just",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "copy-wasm": "node scripts/copy-wasm.mjs",
+    "predev": "npm run copy-wasm",
+    "dev": "vite --host",
+    "prebuild": "npm run copy-wasm",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3"
+  },
+  "devDependencies": {
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}
