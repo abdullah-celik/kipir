@@ -25,6 +25,7 @@
             <video id="live" playsinline muted hidden></video>
             <p id="video-empty" class="empty" data-s="video.empty">Choose a video or record yourself to start.</p>
             <div id="rec-overlay" class="rec-overlay" hidden></div>
+            <canvas id="pick-overlay" class="pick-overlay" hidden></canvas>
           </div>
           <canvas id="timeline" class="timeline" hidden></canvas>
           <div class="coach-box" hidden>
@@ -86,6 +87,13 @@
               <label><span data-s="extract.end">End</span> <input id="trim-end" type="number" step="0.1" min="0" /></label>
               <button type="button" class="pill small" data-now="trim-end" data-s="btn.now">= now</button>
             </div>
+            <div class="row">
+              <span data-s="dancer.label">Dancer to follow:</span>
+              <strong id="dancer-status"></strong>
+              <button type="button" id="pick-btn" class="pill small" data-s="dancer.pick">👆 Pick dancer</button>
+              <button type="button" id="pick-clear" class="pill small" data-s="dancer.auto" hidden>Auto</button>
+            </div>
+            <p id="pick-hint" class="help" hidden></p>
             <div class="row">
               <button type="button" id="extract-btn" class="cta small" data-s="extract.run">Extract poses</button>
               <progress id="extract-progress" max="1" value="0" hidden></progress>

@@ -9,6 +9,7 @@ See [PLAN.md](PLAN.md) for the full project plan and milestones.
 - **Routine Studio** (`studio.html`, linked from ⚙ Settings): turn a dance video into a routine
   1. Choose a video file, or record yourself dancing to a generated backing track
   2. Extract poses (on-device, MediaPipe Full model, 15 fps)
+     - Group videos: tap **Pick dancer** to choose who to follow (default: the one in the middle); they're tracked frame to frame
   3. Set the beat grid: BPM (tap tempo), first move, a move every 1/2/4 beats
   4. Review the moves (untick bad ones), with a live coach preview and motion timeline
   5. Save to this device (appears in the game menu as "Mine") or download JSON

@@ -5,7 +5,8 @@ import { SongPlayer } from '../audio/player';
 import { renderSong } from '../audio/synth';
 import { startCamera, stopCamera } from '../camera/camera';
 import { getLang, setLang } from '../i18n';
-import { PoseTracker } from '../pose/tracker';
+import { POSE_CONNECTIONS, PoseTracker } from '../pose/tracker';
+import type { Pose } from '../pose/landmarks';
 import { drawCoachPanel, drawFigure, fullPose } from '../render/coach';
 import { mirrorPose } from '../routine/poses';
 import {
@@ -20,7 +21,16 @@ import {
 } from '../routine/file';
 import type { Routine } from '../routine/types';
 import { applyTheme, readThemeColors, type Theme } from '../ui/theme';
-import { ensureDuration, extractFrames, type Frame } from './extract';
+import {
+  MAX_DANCERS,
+  bodyCenter,
+  detectAt,
+  ensureDuration,
+  extractFrames,
+  nearestDancer,
+  type Frame,
+  type VideoPoint,
+} from './extract';
 import {
   buildRoutineFile,
   candidates,
@@ -42,6 +52,11 @@ const els = {
   timeline: $<HTMLCanvasElement>('#timeline'),
   coach: $<HTMLCanvasElement>('#coach'),
   coachBox: $('.coach-box'),
+  pickOverlay: $<HTMLCanvasElement>('#pick-overlay'),
+  pickBtn: $<HTMLButtonElement>('#pick-btn'),
+  pickClear: $<HTMLButtonElement>('#pick-clear'),
+  pickHint: $('#pick-hint'),
+  dancerStatus: $('#dancer-status'),
   langToggle: $<HTMLButtonElement>('#lang-toggle'),
   fileInput: $<HTMLInputElement>('#file-input'),
   recordOpen: $<HTMLButtonElement>('#record-open'),
@@ -106,6 +121,10 @@ const st = {
   recording: null as null | { bpm: number; music: MusicPreset; firstMove: number },
   song: new SongPlayer(),
   stopTimer: 0,
+  /** Body centre of the dancer to follow at the start time (null = auto: the middle one). */
+  target: null as VideoPoint | null,
+  picking: false,
+  pickPoses: [] as Pose[],
 };
 
 // ---------- Helpers ----------
@@ -182,6 +201,7 @@ async function loadVideo(
   st.routineId = null;
   st.idSuffix = Date.now().toString(36).slice(-5);
   show(els.coachBox, false);
+  setTarget(null);
 
   els.video.src = url;
   show(els.video);
@@ -224,20 +244,15 @@ els.extractBtn.addEventListener('click', async () => {
   els.extractBtn.textContent = '■';
   show(els.extractProgress);
   try {
-    if (!st.tracker) {
-      els.extractStatus.textContent = s('extract.loading');
-      try {
-        st.tracker = await PoseTracker.create('full', 1);
-      } catch {
-        st.tracker = await PoseTracker.create('lite', 1);
-      }
-    }
+    els.extractStatus.textContent = s('extract.loading');
+    const tracker = await ensureTracker();
     const start = Math.max(0, Number(els.trimStart.value) || 0);
     const end = Math.min(els.video.duration, Number(els.trimEnd.value) || els.video.duration);
     st.frames = await extractFrames(
       els.video,
-      st.tracker,
-      { start, end, fps: 15 },
+      tracker,
+      // Auto: start from the dancer nearest the middle of the frame.
+      { start, end, fps: 15, target: st.target ?? { x: 0.5, y: 0.55 } },
       (p) => {
         els.extractProgress.value = p;
         els.extractStatus.textContent = s('extract.progress', { p: Math.round(p * 100) });
@@ -261,6 +276,107 @@ els.extractBtn.addEventListener('click', async () => {
     els.extractBtn.textContent = s('extract.run');
     show(els.extractProgress, false);
   }
+});
+
+async function ensureTracker(): Promise<PoseTracker> {
+  if (!st.tracker) {
+    try {
+      st.tracker = await PoseTracker.create('full', MAX_DANCERS);
+    } catch {
+      st.tracker = await PoseTracker.create('lite', MAX_DANCERS);
+    }
+  }
+  return st.tracker;
+}
+
+// ---------- Picking the dancer to follow ----------
+
+function setTarget(target: VideoPoint | null): void {
+  st.target = target;
+  st.picking = false;
+  show(els.pickOverlay, false);
+  show(els.pickHint, false);
+  show(els.pickClear, target !== null);
+  els.dancerStatus.textContent = s(target ? 'dancer.picked' : 'dancer.autoStatus');
+}
+
+/** Where the video picture sits inside the <video> element (letterboxing). */
+function videoContentRect(): { x: number; y: number; w: number; h: number } {
+  const ew = els.video.clientWidth;
+  const eh = els.video.clientHeight;
+  const vr = els.video.videoWidth / els.video.videoHeight || 16 / 9;
+  const w = Math.min(ew, eh * vr);
+  const h = w / vr;
+  return { x: (ew - w) / 2, y: (eh - h) / 2, w, h };
+}
+
+function drawPickOverlay(): void {
+  const cv = els.pickOverlay;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(cv.clientWidth * dpr);
+  cv.height = Math.round(cv.clientHeight * dpr);
+  const ctx = cv.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+  const r = videoContentRect();
+  const px = (x: number) => r.x + x * r.w;
+  const py = (y: number) => r.y + y * r.h;
+  const c = readThemeColors();
+  st.pickPoses.forEach((pose, i) => {
+    ctx.strokeStyle = c.accent2;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (const { start, end } of POSE_CONNECTIONS) {
+      if (start < 11 || end < 11 || start > 28 || end > 28) continue;
+      ctx.moveTo(px(pose[start].x), py(pose[start].y));
+      ctx.lineTo(px(pose[end].x), py(pose[end].y));
+    }
+    ctx.stroke();
+    const head = pose[0];
+    ctx.fillStyle = c.accent;
+    ctx.beginPath();
+    ctx.arc(px(head.x), py(head.y) - 18, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '700 14px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), px(head.x), py(head.y) - 18);
+  });
+}
+
+els.pickBtn.addEventListener('click', async () => {
+  show(els.pickHint);
+  els.pickHint.textContent = s('dancer.loading');
+  const tracker = await ensureTracker();
+  const start = Math.max(0, Number(els.trimStart.value) || 0);
+  st.pickPoses = await detectAt(els.video, tracker, start);
+  if (!st.pickPoses.length) {
+    els.pickHint.textContent = s('dancer.none');
+    return;
+  }
+  st.picking = true;
+  els.pickHint.textContent = s('dancer.pickHint');
+  show(els.pickOverlay);
+  drawPickOverlay();
+});
+
+els.pickOverlay.addEventListener('click', (e) => {
+  if (!st.picking) return;
+  const rect = els.pickOverlay.getBoundingClientRect();
+  const r = videoContentRect();
+  const point = {
+    x: (e.clientX - rect.left - r.x) / r.w,
+    y: (e.clientY - rect.top - r.y) / r.h,
+  };
+  const near = nearestDancer(st.pickPoses, point, els.video.videoWidth, els.video.videoHeight);
+  if (near) setTarget(bodyCenter(st.pickPoses[near.index]));
+});
+
+els.pickClear.addEventListener('click', () => setTarget(null));
+
+// The picked dancer is located at the start time; a new start means picking again.
+els.trimStart.addEventListener('change', () => {
+  if (st.target) setTarget(null);
 });
 
 // ---------- Beat grid ----------
@@ -680,6 +796,7 @@ els.langToggle.addEventListener('click', () => {
 
 function applyAll(): void {
   applyStudioStrings();
+  els.dancerStatus.textContent = s(st.target ? 'dancer.picked' : 'dancer.autoStatus');
   els.langToggle.textContent = getLang() === 'en' ? 'TR' : 'EN';
   populateMusicSelects();
   renderMine();
